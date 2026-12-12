@@ -1,0 +1,59 @@
+version = 1
+revision = 3
+requires-python = ">=3.12, <3.15"
+
+[[package]]
+name = "ocotillo-scheme"
+version = "0.5.12"
+source = { registry = "https://pypi.org/simple" }
+dependencies = [
+    { name = "urllib3" },
+]
+sdist = { url = "https://files.pythonhosted.org/packages/1e/5d/9aebdc8a193043d0ce9370942413a8a25165798870d127e86b0e0dd8270a/ocotillo_scheme-0.5.12.tar.gz", hash = "sha256:06e232e1449909a112713a6bb9c375cb2872828b867540845662071c34f9cc91", size = 263512, upload-time = "2026-12-11T20:54:28.82Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/65/fe/3758e5a30c53f3ab44190d0a51a02bed4e9be52d6b2b666eef7fd6b88512/ocotillo_scheme-0.5.12-py3-none-any.whl", hash = "sha256:1eae91cf18535c50ab2f609007574d20054acbaa34e91bda3f949417dad939de", size = 265006, upload-time = "2026-12-11T20:54:27.476Z" },
+]
+
+[[package]]
+name = "ocotillo-shotgun"
+version = "0.1.0"
+source = { editable = "." }
+dependencies = [
+    { name = "ocotillo-scheme" },
+    { name = "python-dotenv" },
+    { name = "shotgun-api3" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "ocotillo-scheme", specifier = ">=0.5.0" },
+    { name = "python-dotenv" },
+    { name = "shotgun-api3" },
+]
+
+[[package]]
+name = "python-dotenv"
+version = "1.2.4"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/74/26/2fbeedb218a787a5eea551c7532cac4e009f83d689dd2faa0d0353473f86/python_dotenv-1.2.4.tar.gz", hash = "sha256:f0d53e69935a851c0dcc78f3ab7aaccd8cabef0b92382b576b824212902873c0", size = 60824, upload-time = "2026-10-01T05:36:10Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/60/d1/38f3a3405989a89ac18390803e70c6ad7c7760da4f9b83cbeca0c44a0c72/python_dotenv-1.2.4-py3-none-any.whl", hash = "sha256:42269a8a5b3fd54ffa6f3d84b18abed50064717576b4ecf03dc4a55d8aa04fdc", size = 23266, upload-time = "2026-10-01T05:36:08.633Z" },
+]
+
+[[package]]
+name = "shotgun-api3"
+version = "3.10.5"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/b8/af/c1a9f7e9a5fd2e5e0bf8f50bfbc15d4bb0481412f68a349a9dd9a5f6f85b/shotgun_api3-3.10.5.tar.gz", hash = "sha256:0a1110a794ee3eb6902e8946fc6addb7efa5ccdbc5d6b4575f7897fff44fdb45", size = 397717, upload-time = "2026-11-08T23:02:31.664Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cd/c0/f94d343f458d23ea00929aeda28473c5ecbd86ffd2d340fa4c02e9028022/shotgun_api3-3.10.5-py2.py3-none-any.whl", hash = "sha256:db3edcbd932f88d4dec2db4d59355b688827a4969043d4ac242a9f6237739db6", size = 360351, upload-time = "2026-11-08T23:02:30.445Z" },
+]
+
+[[package]]
+name = "urllib3"
+version = "2.8.0"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/e3/05/b17359e1cefb4f909b5e40b1b90a496d987258916dbbf88e842c729f510e/urllib3-2.8.0.tar.gz", hash = "sha256:63bf2ead4c879426ebf22ef2a781eeb4aa3b4ae798a0435506f8687fd5bb9b63", size = 458972, upload-time = "2026-09-15T19:29:36.253Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/92/9d/c4e665119135114480843e7ab388fa94d8480650450e6f8e26b70d323a4c/urllib3-2.8.0-py3-none-any.whl", hash = "sha256:0cf3cae568d36aa9576b28dfb35f11328f1cb974ca7647d9475ebb86c75ac6e3", size = 135717, upload-time = "2026-09-15T19:29:34.577Z" },
+]
