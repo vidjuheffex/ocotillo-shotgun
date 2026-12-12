@@ -83,6 +83,35 @@ def test_find_passes_empty_filters_to_shotgun_client():
     assert env["result"] == "stub-result"
 
 
+def test_find_passes_focused_linked_entity_query_as_native_arguments():
+    class RecordingShotgun:
+        def __init__(self):
+            self.arguments = None
+
+        def find(self, *arguments):
+            self.arguments = arguments
+            return "stub-result"
+
+    client = RecordingShotgun()
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.bootstrap()
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define result
+          (find sg
+                (query 'Version
+                       (where (= project (entity 'Project 42)))
+                       (select 'id 'code 'project 'entity))))
+        """)
+    assert client.arguments == (
+        "Version",
+        [["project", "is", {"type": "Project", "id": 42}]],
+        ["id", "code", "project", "entity"],
+    )
+    assert env["result"] == "stub-result"
+
+
 def test_find_passes_linked_entity_references_as_native_dicts():
     class RecordingShotgun:
         def __init__(self):
@@ -101,7 +130,7 @@ def test_find_passes_linked_entity_references_as_native_dicts():
         (define result
           (find sg
                 (query 'Version
-                       (where (all (is 'project (entity 'Project 42))
+                       (where (and (= project (entity 'Project 42))
                                    (in 'entity (list (entity 'Shot 7)
                                                      (entity 'Shot 8)))))
                        (select 'id 'project))))
@@ -147,7 +176,7 @@ def test_find_passes_order_and_limit_as_shotgun_keywords():
                        (where (filter 'name "contains" "Scooby"))
                        (select 'id 'name)
                        (order (desc 'created_at) (asc 'name))
-                       (limit 25)))
+                       (limit 25))))
         ''')
     assert client.arguments == (
         "Version", [["name", "contains", "Scooby"]], ["id", "name"]
@@ -161,6 +190,73 @@ def test_find_passes_order_and_limit_as_shotgun_keywords():
         "limit": 25,
     }
     assert env["result"] == "stub-result"
+
+
+def test_find_with_order_and_limit_uses_actual_shotgun_find_offline():
+    from shotgun_api3.shotgun import ServerCapabilities
+
+    client = shotgun_api3.Shotgun(
+        "https://example.invalid",
+        script_name="test-script",
+        api_key="test-key",
+        connect=False,
+    )
+    client._server_caps = ServerCapabilities(
+        client.config.server,
+        {"version": [7, 4, 0], "api_max_entities_per_page": 500},
+    )
+
+    def fake_http(verb, path, body, headers):
+        assert verb == "POST"
+        assert path == client.config.api_path
+        return (200, "OK"), {"content-type": "application/json"}, (
+            '{"results": {"entities": []}}'
+        )
+
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.bootstrap()
+    with patch.object(client, "_make_call", side_effect=fake_http) as http:
+        session.run('''
+            (import (scheme base) (ocotillo shotgun))
+            (define result
+              (find sg
+                    (query 'Version
+                           (where (filter 'name "contains" "Scooby"))
+                           (select 'id 'name)
+                           (order (desc 'created_at) (asc 'name))
+                           (limit 25))))
+            ''')
+
+    assert env["result"] == []
+    http.assert_called_once()
+    payload = json.loads(http.call_args.args[2])
+    assert payload == {
+        "method_name": "read",
+        "params": [
+            {"script_name": "test-script", "script_key": "test-key"},
+            {
+                "type": "Version",
+                "return_fields": ["id", "name"],
+                "filters": {
+                    "logical_operator": "and",
+                    "conditions": [{
+                        "path": "name",
+                        "relation": "contains",
+                        "values": ["Scooby"],
+                    }],
+                },
+                "return_only": "active",
+                "paging": {"entities_per_page": 25, "current_page": 1},
+                "sorts": [
+                    {"field_name": "created_at", "direction": "desc"},
+                    {"field_name": "name", "direction": "asc"},
+                ],
+                "api_return_image_urls": True,
+                "return_paging_info_without_counts": False,
+            },
+        ],
+    }
 
 
 def test_find_without_optional_clauses_uses_legacy_call_shape():

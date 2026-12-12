@@ -10,10 +10,59 @@
   (export where select filter is in all any order asc desc limit query entity compile-filter compile-query find
           Shotgun)
   (begin
-    ;; Query clauses and filters are explicit data constructors. In particular,
-    ;; all/any/is are procedures, not Scheme syntax overrides.
-    (define (where filter-expression)
-      (list 'where filter-expression))
+    ;; Relation shorthand is expanded only inside `where`; ordinary Scheme
+    ;; operators remain untouched elsewhere. Values are normal expressions.
+    (define-syntax where-field
+      (syntax-rules (quote)
+        ((_ (quote field)) 'field)
+        ((_ field) 'field)))
+
+    (define-syntax where-filter
+      (syntax-rules (and or = != contains not-contains in not-in < >)
+        ((_ (and predicate ...)) (all (where-filter predicate) ...))
+        ((_ (or predicate ...)) (any (where-filter predicate) ...))
+        ((_ (= field value)) (is (where-field field) value))
+        ((_ (!= field value))
+         (filter (where-field field) "is_not" value))
+        ((_ (contains field value))
+         (filter (where-field field) "contains" value))
+        ((_ (not-contains field value))
+         (filter (where-field field) "not_contains" value))
+        ((_ (in field values)) (in (where-field field) values))
+        ((_ (not-in field values))
+         (filter (where-field field) "not_in" values))
+        ((_ (< field value))
+         (filter (where-field field) "less_than" value))
+        ((_ (> field value))
+         (filter (where-field field) "greater_than" value))
+        ((_ (is field value)) (is field value))
+        ((_ (filter field relation value))
+         (filter field relation value))
+        ((_ (all predicate ...)) (all (where-filter predicate) ...))
+        ((_ (any predicate ...)) (any (where-filter predicate) ...))
+        ;; The generic rule also handles unbound relation identifiers, which
+        ;; some Scheme-to-Python front ends do not compare as syntax literals.
+        ((_ (relation field value))
+         (where-relation 'relation (where-field field) value))
+        ((_ expression) expression)))
+
+    (define (where-relation relation field value)
+      (case relation
+        ((!=) (filter field "is_not" value))
+        ((contains) (filter field "contains" value))
+        ((not-contains) (filter field "not_contains" value))
+        ((in) (in field value))
+        ((not-in) (filter field "not_in" value))
+        ((<) (filter field "less_than" value))
+        ((>) (filter field "greater_than" value))
+        (else (error "where: unknown relation shorthand" relation))))
+
+    (define-syntax where
+      (syntax-rules ()
+        ((_ predicate) (list 'where (where-filter predicate)))))
+
+    ;; all/any/is and the generic filter constructor remain available as
+    ;; ordinary Scheme procedures and as the backwards-compatible escape hatch.
 
     (define (select . fields)
       (cons 'select fields))

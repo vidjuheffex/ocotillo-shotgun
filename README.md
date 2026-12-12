@@ -61,23 +61,70 @@ Offline connection tests patch the real constructor to avoid network access; the
 
 ## Query API
 
-Import `(ocotillo shotgun)` and construct an explicit query with `query` and `select`; add `where` when you want to filter. `is` and `in` create conditions; `all` and `any` compose one or more conditions (including nested groups). The first argument to `query` declares the entity type to search (for example, `'Version`). A linked entity field uses `(entity 'Type id)` as its filter value; this is a reference to one specific ShotGrid record, not a query declaration. It compiles to the native Python dictionary `{"type": "Type", "id": id}`. The type can be a symbol or string, and the id must be a positive integer. References work directly in `is` conditions and inside `in` collections:
+Import `(ocotillo shotgun)` and construct an explicit query with `query` and `select`; add `where` when you want to filter. Inside the `where` predicate, `=` means `is`, `!=` means `is_not`, `contains` and `not-contains` map to their matching relations, `in` and `not-in` accept collections, and `<`/`>` mean `less_than`/`greater_than`. `and`/`or` compose nested groups. Field identifiers are treated as field names (not evaluated variables), while value expressions are evaluated normally. These spellings are interpreted only by `where`; Scheme operators outside it retain their normal behavior. The legacy `(is ...)`, `(in ...)`, `(filter ...)`, `(all ...)`, and `(any ...)` constructors remain supported. `filter` remains the generic escape hatch for any ShotGrid simple-filter relation, including relations without shorthand. ShotGrid relations are field-type-specific: confirm that a relation is valid for the field type in your ShotGrid schema. The first argument to `query` declares the entity type to search (for example, `'Version`). A linked entity field uses `(entity 'Type id)` as its filter value; this is a reference to one specific ShotGrid record, not a query declaration. It compiles to the native Python dictionary `{"type": "Type", "id": id}`. The type can be a symbol or string, and the id must be a positive integer. References work directly as `=` values and inside `in` collections:
+
+The scoped shorthand syntax looks like ordinary Scheme, but has query meaning only in the body of `where`; elsewhere Scheme's normal operators (including `=`, `and`, `or`, `<`, and `>`) are unchanged:
+
+```scheme
+(where (and (= project (entity 'Project 327))
+            (or (= sg_status_list "rev")
+                (= sg_status_list "pnd"))))
+```
+
 
 ```scheme
 (import (scheme base) (ocotillo shotgun))
 
 (find sg
       (query 'Version                         ; search Version records
-             (where (all (is 'project (entity 'Project 42))
-                         (any (is 'sg_status_list "rev")
-                              (in 'entity (list (entity 'Shot 120)
-                                                (entity 'Shot 121))))))
+             (where (and (= project (entity 'Project 42))
+                         (or (= sg_status_list "rev")
+                             (in 'entity (list (entity 'Shot 120)
+                                               (entity 'Shot 121))))))
              (select 'code 'project 'entity)))
 ```
 
 Here `'Version` is the entity declaration for the query, while `(entity 'Project 42)` and `(entity 'Shot 120)` are linked-record references used as filter values. Omitting `where` queries all entities of the selected type.
 
-`filter` accepts any ShotGrid simple-filter relation string; `is` and `in` are conveniences for the common relations. `order` accepts one or more `(asc field)` / `(desc field)` sort specifications, and `limit` accepts a nonnegative integer. These clauses can appear alongside `where` and `select` in any order:
+Relation operators can be combined, and reusable named filters can be ordinary Scheme procedures that return constructor ASTs. Calls to those procedures are evaluated as part of the scoped predicate, so their returned conditions compose with shorthand groups:
+
+```scheme
+(define (approved-status)
+  (in 'sg_status_list '("rev" "pnd")))
+
+(query 'Version
+       (where (and (approved-status)
+                   (!= code "obsolete")
+                   (> frame 100)))
+       (select 'id 'code))
+```
+
+The `in` collection compiles to a native Python list. A linked-entity reference or collection of references likewise compiles to native Python dictionaries/lists. ShotGrid relations are field-type-specific; generic `(filter 'field "relation" value)` remains available for any relation supported by your field schema.
+
+A focused linked-entity filter can be written directly with `is`. This Scheme query and its Python equivalent ask for Version records linked to Project 42, returning the same selected fields:
+
+**Scheme:**
+
+```scheme
+(find sg
+      (query 'Version
+             (where (= project (entity 'Project 42)))
+             (select 'id 'code 'project 'entity)))
+```
+
+**Python equivalent (using an already configured client):**
+
+```python
+sg.find(
+    "Version",
+    [["project", "is", {"type": "Project", "id": 42}]],
+    ["id", "code", "project", "entity"],
+)
+```
+
+`filter` accepts any ShotGrid simple-filter relation string; `is` and `in` are conveniences for the common relations. `order` accepts one or more `(asc field)` / `(desc field)` sort specifications, and `limit` accepts a nonnegative integer. These clauses can appear alongside `where` and `select` in any order.
+
+**Scheme:**
 
 ```scheme
 (find sg
@@ -88,7 +135,48 @@ Here `'Version` is the entity declaration for the query, while `(entity 'Project
              (limit 25)))
 ```
 
+**Python equivalent (using an already configured client):**
+
+```python
+sg.find(
+    "Version",
+    [["name", "contains", "Scooby"]],
+    ["id", "name"],
+    order=[
+        {"field_name": "created_at", "direction": "desc"},
+        {"field_name": "name", "direction": "asc"},
+    ],
+    limit=25,
+)
+```
+
+This is the native `shotgun_api3.Shotgun.find` call; the Python API takes its filters, fields, ordering, and limit directly, while the Scheme DSL compiles the query to those native arguments.
+
 `find` takes the caller-provided `sg` and a query. It compiles fields and filters to Python-native lists and dictionaries, then delegates to that exact `shotgun_api3.Shotgun` instance's `find` method. Optional `order` and `limit` clauses are passed using the API's corresponding keyword arguments; without them, the existing three-positional-argument call is preserved. Its return value is the ShotGrid API call's result, without wrapping or conversion. A client can be created in Scheme from the environment first:
+
+**Python client setup and equivalent Project queries:**
+
+```python
+import os
+import shotgun_api3
+
+# Supply these environment values yourself; shotgun_api3 does not load .env.
+sg = shotgun_api3.Shotgun(
+    os.environ["SHOTGUN_URL"],
+    script_name=os.environ["SHOTGUN_SCRIPT_NAME"],
+    api_key=os.environ["SHOTGUN_SCRIPT_API_KEY"],
+)
+
+# All Projects (empty filters), then a filtered query.
+projects = sg.find("Project", [], ["id", "name"])
+example_projects = sg.find(
+    "Project", [["name", "is", "Example"]], ["id", "name"]
+)
+```
+
+The Python client must be configured by the caller; unlike Scheme's `(Shotgun)`, this constructor does not load `.env` for you. Set the environment variables before running Python or pass credentials through your application's protected configuration.
+
+**Scheme equivalent:**
 
 ```scheme
 (import (scheme base) (ocotillo shotgun))
@@ -103,7 +191,7 @@ Here `'Version` is the entity declaration for the query, while `(entity 'Project
 (define example-projects
   (find sg
         (query 'Project
-               (where (is 'name "Example"))
+               (where (= name "Example"))
                (select 'id 'name))))
 ```
 

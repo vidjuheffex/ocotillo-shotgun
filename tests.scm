@@ -26,6 +26,126 @@
   (compile-query
    (query "Asset" (where (is 'code "Tree")) (select 'code))))
 
+(define macro-query
+  (compile-query
+   (query 'Version
+          (where (and (= project (entity 'Project 327))
+                      (or (= sg_status_list "rev")
+                          (= sg_status_list "pnd"))))
+          (select 'code))))
+(define macro-query-filters (filters-of macro-query))
+(define macro-query-and (car macro-query-filters))
+(define macro-query-children
+  (python-list->list (dict-ref macro-query-and "filters")))
+(define macro-query-or (cadr macro-query-children))
+(check "where macro compiles = field identifiers and nested and/or groups"
+       '("all" 2 "project" "is" "Project" 327 "any" 2
+         (("sg_status_list" "rev") ("sg_status_list" "pnd")))
+       (list (dict-ref macro-query-and "filter_operator")
+             (length macro-query-children)
+             (car (python-list->list (car macro-query-children)))
+             (cadr (python-list->list (car macro-query-children)))
+             (dict-ref (third (python-list->list (car macro-query-children))) "type")
+             (dict-ref (third (python-list->list (car macro-query-children))) "id")
+             (dict-ref macro-query-or "filter_operator")
+             (length (python-list->list (dict-ref macro-query-or "filters")))
+             (map (lambda (condition)
+                    (let ((parts (python-list->list condition)))
+                      (list (car parts) (third parts))))
+                  (python-list->list (dict-ref macro-query-or "filters")))))
+
+;; The query DSL is hygienically scoped: normal Scheme primitives still work
+;; outside the where predicate.
+(define quoted-symbol-query
+  (compile-query
+   (query 'Asset (where (= code 'Tree)) (select 'code))))
+(check "where macro evaluates quoted Scheme values normally"
+       '("code" "is" Tree)
+       (python-list->list (car (filters-of quoted-symbol-query))))
+(check "Scheme numeric equality remains normal outside where" #t (= 21 21))
+(check "Scheme less-than remains normal outside where" #t (< 2 3))
+(check "Scheme greater-than remains normal outside where" #t (> 3 2))
+(check "Scheme and/or remain normal outside where" #t
+       (and (= 2 2) (or #f #t)))
+
+(check "legacy where is/is constructor remains supported"
+       '("code" "is" "Tree")
+       (python-list->list (car (filters-of simple-query))))
+
+;; Each shorthand compiles to the corresponding ShotGrid relation. Values are
+;; evaluated normally; in/not-in collections become native Python lists.
+(define neq-query
+  (compile-query (query 'Asset (where (!= code "archived")) (select 'id))))
+(check "where != maps to is_not" '("code" "is_not" "archived")
+       (python-list->list (car (filters-of neq-query))))
+(define contains-query
+  (compile-query (query 'Asset (where (contains name 'Tree)) (select 'id))))
+(check "where contains maps to contains" '("name" "contains" Tree)
+       (python-list->list (car (filters-of contains-query))))
+(define not-contains-query
+  (compile-query (query 'Asset (where (not-contains name "Tree")) (select 'id))))
+(check "where not-contains maps to not_contains"
+       '("name" "not_contains" "Tree")
+       (python-list->list (car (filters-of not-contains-query))))
+(define shorthand-in-query
+  (compile-query
+   (query 'Version (where (in sg_status_list '("rev" "pnd"))) (select 'id))))
+(check "where in compiles quoted collection values natively"
+       '("sg_status_list" "in" ("rev" "pnd"))
+       (let ((condition (python-list->list (car (filters-of shorthand-in-query)))))
+         (list (car condition) (cadr condition)
+               (python-list->list (third condition)))))
+(define not-in-query
+  (compile-query
+   (query 'Version (where (not-in sg_status_list '("rev" "pnd"))) (select 'id))))
+(check "where not-in maps to not_in and keeps collection values native"
+       '("sg_status_list" "not_in" ("rev" "pnd"))
+       (let ((condition (python-list->list (car (filters-of not-in-query)))))
+         (list (car condition) (cadr condition)
+               (python-list->list (third condition)))))
+(define less-than-query
+  (compile-query (query 'Version (where (< frame 100)) (select 'id))))
+(check "where < maps to less_than" '("frame" "less_than" 100)
+       (python-list->list (car (filters-of less-than-query))))
+(define greater-than-query
+  (compile-query (query 'Version (where (> frame 10)) (select 'id))))
+(check "where > maps to greater_than" '("frame" "greater_than" 10)
+       (python-list->list (car (filters-of greater-than-query))))
+(define value-expression-query
+  (compile-query
+   (query 'Asset (where (= code (string-append "Tr" "ee"))) (select 'id))))
+(check "where = evaluates RHS Scheme expressions normally"
+       '("code" "is" "Tree")
+       (python-list->list (car (filters-of value-expression-query))))
+
+;; Named filters are ordinary Scheme procedures returning constructor ASTs.
+(define (approved-status)
+  (in 'sg_status_list '("rev" "pnd")))
+(define (project-filter)
+  (is 'project (entity 'Project 327)))
+(define named-filter-query
+  (compile-query
+   (query 'Version
+          (where (and (approved-status)
+                      (or (project-filter) (> frame 12))))
+          (select 'id))))
+(define named-filter-group (car (filters-of named-filter-query)))
+(define named-filter-children
+  (python-list->list (dict-ref named-filter-group "filters")))
+(check "named filters compose with scoped nested groups"
+       '("all" "in" "any" 2)
+       (list (dict-ref named-filter-group "filter_operator")
+             (cadr (python-list->list (car named-filter-children)))
+             (dict-ref (cadr named-filter-children) "filter_operator")
+             (length (python-list->list
+                      (dict-ref (cadr named-filter-children) "filters")))))
+(check "named filter list values compile to native Python list"
+       '("sg_status_list" "in" ("rev" "pnd"))
+       (let ((condition (python-list->list (car named-filter-children))))
+         (list (car condition) (cadr condition)
+               (python-list->list (third condition)))))
+
+
 (check "entity compiles to native dict" "Asset"
        (dict-ref simple-query "entity"))
 (check "simple condition compiles to native list"
