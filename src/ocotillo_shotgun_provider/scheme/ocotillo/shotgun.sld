@@ -7,7 +7,7 @@
                   (Shotgun python-shotgun))
           (only dotenv load_dotenv)
           (srfi 177))
-  (export where select filter is in all any order asc desc limit query entity compile-filter compile-query find
+  (export where select filter is in all any order asc desc limit query entity entity-reference compile-filter compile-query find
           Shotgun)
   (begin
     ;; Relation shorthand is expanded only inside `where`; ordinary Scheme
@@ -116,6 +116,15 @@
                 (<= id 0))
             (error "entity: expected a nonempty type and positive integer id")
             (list 'shotgrid-entity-reference type-name id))))
+
+    ;; Turn a Python ShotGrid entity record (as returned by find) into the
+    ;; DSL's explicit linked-record reference. Keep access strict: malformed
+    ;; records should fail rather than silently become query values.
+    (define (entity-reference record)
+      ;; dict-ref enforces the required keys; entity validates type and id.
+      (let ((entity-type (dict-ref record "type"))
+            (id (dict-ref record "id")))
+        (entity entity-type id)))
 
     (define (all . filters)
       (cons 'all filters))
@@ -387,7 +396,9 @@
             (if (not (nonempty? url))
                 (error "Shotgun: a nonempty url option or SHOTGUN_URL is required"))
             (validate-credentials options)
-            (call/kw python-shotgun (** (python-keyword-dict options)))))))
+            ;; apply/kw expands the options mapping into Python keyword
+            ;; arguments, including the required base_url constructor option.
+            (apply/kw python-shotgun (python-keyword-dict options))))))
 
     ;; `sg` remains explicit so applications can inject an already configured
     ;; client, including clients using authentication modes other than script auth.
@@ -402,17 +413,15 @@
               (order-specified? (dict-ref compiled "order-specified?"))
               (limit-specified? (dict-ref compiled "limit-specified?")))
           ;; Keep the historical three-positional-argument call when no new
-          ;; clauses are supplied. Optional clauses use the Python API's exact
-          ;; keyword names, avoiding positional confusion with filter_operator.
-          (cond
-           ((and order-specified? limit-specified?)
-            (call/kw finder entity filters fields
-                     (order order-value) (limit limit-value)))
-           (order-specified?
-            (call/kw finder entity filters fields (order order-value)))
-           (limit-specified?
-            (call/kw finder entity filters fields (limit limit-value)))
-           (else
-            (.find sg entity filters fields))))))
+          ;; clauses are supplied. apply/kw expands the optional mapping into
+          ;; Python keywords without confusing filter_operator positionally.
+          (if (or order-specified? limit-specified?)
+              (apply/kw finder entity filters fields
+                        (cond
+                         ((and order-specified? limit-specified?)
+                          (make-dict "order" order-value "limit" limit-value))
+                         (order-specified? (make-dict "order" order-value))
+                         (else (make-dict "limit" limit-value))))
+              (.find sg entity filters fields)))))
   )
 )

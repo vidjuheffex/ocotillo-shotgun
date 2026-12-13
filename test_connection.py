@@ -112,6 +112,60 @@ def test_find_passes_focused_linked_entity_query_as_native_arguments():
     assert env["result"] == "stub-result"
 
 
+def test_two_query_workflow_filters_versions_by_shots_offline():
+    class RecordingShotgun:
+        def __init__(self):
+            self.calls = []
+
+        def find(self, *arguments):
+            self.calls.append(arguments)
+            if arguments[0] == "Shot":
+                return [
+                    {"type": "Shot", "id": 120, "code": "sh010"},
+                    {"type": "Shot", "id": 121, "code": "sh020"},
+                ]
+            return [{"type": "Version", "id": 900, "code": "v001"}]
+
+    client = RecordingShotgun()
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.bootstrap()
+    session.run("""
+        (import (scheme base) (scheme python) (ocotillo shotgun))
+        (define shots
+          (find sg (query 'Shot
+                          (where (= project (entity 'Project 42)))
+                          (select 'id 'code))))
+        (define versions
+          (find sg (query 'Version
+                          (where (in entity
+                                     (map entity-reference
+                                          (python-list->list shots))))
+                          (select 'id 'code 'entity))))
+        """)
+
+    assert client.calls == [
+        (
+            "Shot",
+            [["project", "is", {"type": "Project", "id": 42}]],
+            ["id", "code"],
+        ),
+        (
+            "Version",
+            [["entity", "in", [
+                {"type": "Shot", "id": 120},
+                {"type": "Shot", "id": 121},
+            ]]],
+            ["id", "code", "entity"],
+        ),
+    ]
+    assert env["shots"] == [
+        {"type": "Shot", "id": 120, "code": "sh010"},
+        {"type": "Shot", "id": 121, "code": "sh020"},
+    ]
+    assert env["versions"] == [{"type": "Version", "id": 900, "code": "v001"}]
+
+
 def test_find_passes_linked_entity_references_as_native_dicts():
     class RecordingShotgun:
         def __init__(self):

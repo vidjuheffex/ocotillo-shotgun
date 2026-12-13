@@ -176,6 +176,22 @@
 (check "selected fields compile to native Python list"
        '("code" "entity") (fields-of in-query))
 
+(define shot-record (make-dict "type" "Shot" "id" 120 "code" "sh010"))
+(define shot-reference (entity-reference shot-record))
+(define shot-reference-query
+  (compile-query
+   (query 'Version
+          (where (= entity shot-reference))
+          (select 'id 'entity))))
+(define shot-reference-condition
+  (python-list->list (car (filters-of shot-reference-query))))
+(check "entity-reference converts a Python ShotGrid record for DSL filters"
+       '("entity" "is" "Shot" 120)
+       (list (car shot-reference-condition)
+             (cadr shot-reference-condition)
+             (dict-ref (third shot-reference-condition) "type")
+             (dict-ref (third shot-reference-condition) "id")))
+
 (define linked-is-query
   (compile-query
    (query 'Version

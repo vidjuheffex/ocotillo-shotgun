@@ -17,7 +17,7 @@ For local credentials, copy `.env.example` to `.env` in the directory from which
 
 Keep `.env` private. It is ignored by Git, but do not commit it, share it, or expose its contents in logs. Use `.env.example` only as a placeholder template, and use a protected secret store for deployed credentials. Tests should use temporary working directories and placeholder credentials rather than any personal `.env`; `uv run python test_connection.py` patches the Shotgun constructor and makes no network request.
 
-`uv sync` installs the project and its dependencies into the project environment. The project is packaged as `ocotillo_shotgun_provider`; it registers its bundled Scheme library directory with Ocotillo through the `ocotillo.library_paths` entry point. The same library directory is configured for checkout use, so `(ocotillo shotgun)` can be imported by Ocotillo without copying the library.
+`uv sync` installs the project and its dependencies into the project environment. The project is packaged as `ocotillo_shotgun_provider`; it registers its bundled Scheme library source with Ocotillo through the `ocotillo.library_sources` entry point. The same library directory is configured for checkout use, so `(ocotillo shotgun)` can be imported by Ocotillo without copying the library.
 
 ## Shotgun client and authentication
 
@@ -110,6 +110,49 @@ A focused linked-entity filter can be written directly with `is`. This Scheme qu
       (query 'Version
              (where (= project (entity 'Project 42)))
              (select 'id 'code 'project 'entity)))
+```
+
+### Two-query linked-entity workflow
+
+ShotGrid's `find` queries one entity type at a time; this DSL does not provide joins. To fetch Versions linked to a Project's Shots, query the Shots first, then pass their references to a second Versions query. `(entity-reference record)` converts a Python entity record returned by `find` (a dict with `"type"` and `"id"`) into the DSL reference form. Query results stay Python-native; convert the returned Python list only when applying Scheme list operations such as `map`:
+
+```scheme
+(import (scheme base) (scheme python) (ocotillo shotgun))
+
+(define shots
+  (find sg
+        (query 'Shot
+               (where (= project (entity 'Project 42)))
+               (select 'id 'code))))
+
+(define versions
+  (find sg
+        (query 'Version
+               (where (in entity
+                          (map entity-reference (python-list->list shots))))
+               (select 'id 'code 'entity))))
+```
+
+**Python equivalent (two API calls; pairing remains client-side):**
+
+```python
+shots = sg.find(
+    "Shot", [["project", "is", {"type": "Project", "id": 42}]], ["id", "code"]
+)
+versions = sg.find(
+    "Version",
+    [["entity", "in", [{"type": "Shot", "id": shot["id"]} for shot in shots]]],
+    ["id", "code", "entity"],
+)
+shots_by_id = {shot["id"]: shot for shot in shots}
+versions_by_shot = {}
+for version in versions:
+    linked_shot = version["entity"]
+    if linked_shot["type"] == "Shot" and linked_shot["id"] in shots_by_id:
+        versions_by_shot.setdefault(linked_shot["id"], []).append(version)
+```
+
+The two calls do not form a join or guarantee ordering between their results. Pairing is a separate client-side operation using the linked record's type and id. If the first query returns no Shots, skip the second call or handle the empty `in` collection according to your application needs. The helper delegates to `(entity type id)`, retaining its nonempty-type and positive-integer-id validation.
 ```
 
 **Python equivalent (using an already configured client):**

@@ -4,13 +4,13 @@ version = "0.1.0"
 description = "ShotGrid query DSL library for Ocotillo Scheme"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "ocotillo-scheme>=0.5.0",
+    "ocotillo-scheme>=0.9.2",
     "python-dotenv",
     "shotgun-api3",
 ]
 
-[project.entry-points."ocotillo.library_paths"]
-shotgun = "ocotillo_shotgun_provider:LIBRARY_DIR"
+[project.entry-points."ocotillo.library_sources"]
+shotgun = "ocotillo_shotgun_provider.scheme"
 
 # Use the same canonical library tree from a checkout and an installed wheel.
 [tool.ocotillo]
