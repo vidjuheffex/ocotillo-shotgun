@@ -2,9 +2,9 @@
   (import (scheme base)
           (scheme list)
           (scheme process-context)
-          (scheme python)
-          (rename (only shotgun_api3 Shotgun)
-                  (Shotgun python-shotgun))
+          (ocotillo python)
+          (rename (only ocotillo_shotgun_provider.client configured_shotgun)
+                  (configured_shotgun python-shotgun))
           (only dotenv load_dotenv)
           (srfi 177))
   (export where select filter is in all any order asc desc limit query entity entity-reference compile-filter compile-query find
@@ -155,11 +155,16 @@
                   (error "query: expected where, select, order, or limit clause" clause)
                   (case (car clause)
                     ((where)
-                     (if (or where-seen? (not (= (length clause) 2)))
-                         (error "query: expected one where clause" clause)
-                         (loop (cdr remaining) (cadr clause) #t
-                               select-seen? selected-fields order-specs
-                               order-seen? limit-value limit-seen?)))
+                     (cond
+                      ((or where-seen? (not (= (length clause) 2)))
+                       (error "query: expected one where clause" clause))
+                      ;; Only an omitted where may compile to unfiltered reads.
+                      ((null? (cadr clause))
+                       (error "query: where requires a nonempty predicate"))
+                      (else
+                       (loop (cdr remaining) (cadr clause) #t
+                             select-seen? selected-fields order-specs
+                             order-seen? limit-value limit-seen?))))
                     ((select)
                      (if select-seen?
                          (error "query: expected one select clause" clause)
@@ -262,7 +267,7 @@
 
     (define allowed-shotgun-options
       '("url" "script_name" "api_key" "login" "password"
-        "auth_token" "session_token"))
+        "auth_token" "session_token" "timeout_secs" "max_rpc_attempts"))
 
     (define (option-name key)
       (cond ((symbol? key) (symbol->string key))

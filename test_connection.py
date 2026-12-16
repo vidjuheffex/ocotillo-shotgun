@@ -3,8 +3,10 @@
 import json
 import os
 import tempfile
+import socket
+from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import ocotillo
 import shotgun_api3
@@ -12,14 +14,16 @@ import shotgun_api3
 
 def scheme_connector(directory=None):
     def connect(options=None):
-        session = ocotillo.Session()
+        bindings = {"__name__": "__main__"}
         if options is None:
             expression = "(Shotgun)"
         else:
-            entries = " ".join(
-                f"({json.dumps(key)} . {json.dumps(value)})" for key, value in options
-            )
-            expression = f"(Shotgun '({entries}))"
+            entries = []
+            for index, (key, value) in enumerate(options):
+                bindings[f"option_{index}"] = value
+                entries.append(f"(cons {json.dumps(key)} option_{index})")
+            expression = f"(Shotgun (list {' '.join(entries)}))"
+        session = ocotillo.Session(bindings)
         previous_directory = os.getcwd()
         try:
             if directory is None:
@@ -54,11 +58,41 @@ def assert_validation_error(call, *phrases, secrets=()):
         raise AssertionError("invalid ShotGrid configuration should be rejected")
 
 
+@contextmanager
+def offline_requests(observe=lambda client, method: None):
+    """Intercept upstream's network entry, not its constructor/auth logic."""
+    def request(client, verb, path, body, headers):
+        payload = json.loads(body)
+        method = payload["method_name"]
+        observe(client, method)
+        if method == "info":
+            result = {"version": [7, 4, 0], "api_max_entities_per_page": 500}
+        elif method == "get_session_token":
+            result = {"session_id": "offline-issued-session"}
+        else:
+            raise AssertionError("unexpected offline RPC")
+        return (200, "OK"), {"content-type": "application/json"}, json.dumps({"results": result})
+
+    # A missed interception must fail rather than fall through to the network.
+    with patch.object(shotgun_api3.Shotgun, "_make_call", autospec=True, side_effect=request) as requests, \
+            patch.object(shotgun_api3.Shotgun, "_get_connection", side_effect=AssertionError("live transport forbidden")):
+        yield requests
+
+
 def check_constructor(expected, call):
-    with patch.object(shotgun_api3.Shotgun, "__init__", autospec=True, return_value=None) as initialize:
+    initialize = shotgun_api3.Shotgun.__init__
+    with offline_requests() as requests, \
+            patch.object(shotgun_api3.Shotgun, "__init__", autospec=True, side_effect=initialize) as constructor:
         client = call()
-    assert isinstance(client, shotgun_api3.Shotgun)
-    initialize.assert_called_once_with(client, **expected)
+    assert type(client) is shotgun_api3.Shotgun
+    constructor_expected = dict(expected, connect=False)
+    auth_token = constructor_expected.pop("auth_token", None)
+    constructor.assert_called_once_with(client, **constructor_expected)
+    methods = [json.loads(call.args[3])["method_name"] for call in requests.call_args_list]
+    assert methods == (["info", "get_session_token"] if auth_token else ["info"])
+    if auth_token:
+        assert client.config.session_token == "offline-issued-session"
+        assert client.config.user_login is client.config.user_password is client.config.auth_token is None
 
 
 def test_find_passes_empty_filters_to_shotgun_client():
@@ -81,6 +115,32 @@ def test_find_passes_empty_filters_to_shotgun_client():
         """)
     assert client.arguments == ("Project", [], ["id", "name"])
     assert env["result"] == "stub-result"
+
+
+def test_find_rejects_empty_computed_predicate_before_calling_client():
+    """An empty computed predicate must never become an unfiltered read."""
+    client = Mock()
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define predicate '())
+        """)
+    assert_validation_error(
+        lambda: session.run("(find sg (query 'Task (where predicate) (select 'id)))"),
+        "where requires a nonempty predicate",
+    )
+    client.find.assert_not_called()
+
+
+def test_find_preserves_empty_membership_collection():
+    """An empty collection inside a condition still supplies a predicate."""
+    client = Mock()
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (find sg (query 'Task (where (in id '())) (select 'id)))
+        """)
+    client.find.assert_called_once_with("Task", [["id", "in", []]], ["id"])
 
 
 def test_find_passes_focused_linked_entity_query_as_native_arguments():
@@ -131,7 +191,7 @@ def test_two_query_workflow_filters_versions_by_shots_offline():
     session = ocotillo.Session(env)
     session.bootstrap()
     session.run("""
-        (import (scheme base) (scheme python) (ocotillo shotgun))
+        (import (scheme base) (ocotillo python) (ocotillo shotgun))
         (define shots
           (find sg (query 'Shot
                           (where (= project (entity 'Project 42)))
@@ -464,16 +524,99 @@ def test_unknown_and_duplicate_options_are_rejected_without_secrets():
                                 "duplicate", secrets=("secret-value", "other"))
 
 
+def test_transport_is_configured_before_first_request_for_every_auth_mode():
+    modes = [
+        [("script_name", "script"), ("api_key", "script-secret")],
+        [("login", "human"), ("password", "human-secret")],
+        [("login", "human"), ("password", "human-secret"), ("auth_token", "2fa-secret")],
+        [("session_token", "session-secret")],
+    ]
+    for credentials in modes:
+        seen = []
+
+        def observe(client, method):
+            assert client.config.timeout_secs == 12
+            assert client.config.max_rpc_attempts == 1
+            if len(credentials) == 3:
+                assert client.config.auth_token == "2fa-secret"
+                assert client.config.user_password == "human-secret"
+            seen.append(method)
+
+        with patch.dict(os.environ, {}, clear=True), offline_requests(observe):
+            client = scheme_connector()([
+                ("url", "https://example.invalid"), *credentials,
+                ("timeout_secs", 12), ("max_rpc_attempts", 1),
+            ])
+        assert type(client) is shotgun_api3.Shotgun
+        assert seen == (["info", "get_session_token"] if len(credentials) == 3 else ["info"])
+        if len(credentials) == 3:
+            assert client.config.session_token == "offline-issued-session"
+            assert client.config.user_login is client.config.user_password is client.config.auth_token is None
+
+
+def test_transport_only_preserves_environment_auth_and_client_isolation():
+    environment = {"SHOTGUN_URL": "https://example.invalid", "SHOTGUN_LOGIN": "human",
+                   "SHOTGUN_PASSWORD": "human-secret", "SHOTGUN_AUTH_TOKEN": "2fa-secret"}
+    original_timeout = socket.getdefaulttimeout()
+    with patch.dict(os.environ, environment, clear=True), offline_requests(), \
+            patch.object(socket, "setdefaulttimeout", side_effect=AssertionError("global timeout forbidden")):
+        configured = scheme_connector()([("timeout_secs", 12), ("max_rpc_attempts", 1)])
+        default = scheme_connector()()
+        fractional = scheme_connector()([("timeout_secs", 0.25)])
+        assert configured.config.timeout_secs == 12
+        assert configured.config.max_rpc_attempts == 1
+        assert default.config.timeout_secs is None
+        assert default.config.max_rpc_attempts == 3
+        assert fractional.config.timeout_secs == 0.25
+        assert fractional.config.max_rpc_attempts == 3
+        assert configured.config is not default.config
+        assert configured.config.session_token == "offline-issued-session"
+        assert socket.getdefaulttimeout() == original_timeout
+
+
+def test_transport_validation_is_value_free_and_precedes_construction():
+    environment = {"SHOTGUN_URL": "https://example.invalid", "SHOTGUN_SCRIPT_NAME": "script",
+                   "SHOTGUN_SCRIPT_API_KEY": "script-secret"}
+    cases = [("timeout_secs", value) for value in
+             (True, False, 0, -1, float("inf"), float("-inf"), float("nan"), "timeout-secret", 1j)]
+    cases += [("max_rpc_attempts", value) for value in
+              (True, False, 0, -1, 1.0, 1.5, float("inf"), "retry-secret")]
+    with patch.dict(os.environ, environment, clear=True), \
+            patch.object(shotgun_api3.Shotgun, "__init__", side_effect=AssertionError("must validate first")) as constructor:
+        connector = scheme_connector()
+        for key, value in cases:
+            assert_validation_error(lambda: connector([(key, value)]), key,
+                                    secrets=("script-secret", "timeout-secret", "retry-secret"))
+        for key in ("timeout_secs", "max_rpc_attempts"):
+            assert_validation_error(lambda: connector([(key, 12), (key, "duplicate-secret")]),
+                                    "duplicate", secrets=("duplicate-secret",))
+        constructor.assert_not_called()
+
+
+def test_symbol_transport_options_demo_and_normalized_duplicate():
+    environment = {"SHOTGUN_URL": "https://example.invalid", "SHOTGUN_SCRIPT_NAME": "script",
+                   "SHOTGUN_SCRIPT_API_KEY": "script-secret"}
+    with patch.dict(os.environ, environment, clear=True), tempfile.TemporaryDirectory() as directory:
+        previous = os.getcwd()
+        try:
+            os.chdir(directory)
+            session = ocotillo.Session()
+            with offline_requests():
+                session.run('''
+                    (import (scheme base) (ocotillo shotgun))
+                    (define result (Shotgun '((timeout_secs . 12) (max_rpc_attempts . 1))))
+                    ''')
+            assert session.env["result"].config.timeout_secs == 12
+            assert_validation_error(lambda: session.run('''
+                (Shotgun '((timeout_secs . 12) ("timeout_secs" . "duplicate-secret")))
+                '''), "duplicate", secrets=("duplicate-secret",))
+        finally:
+            os.chdir(previous)
+
+
 if __name__ == "__main__":
-    test_find_passes_empty_filters_to_shotgun_client()
-    test_dotenv_script_auth_without_overriding_process_environment()
-    test_environment_script_auth()
-    test_environment_human_auth()
-    test_environment_session_token_auth()
-    test_explicit_options_override_environment_and_select_auth_mode()
-    test_explicit_script_auth_uses_environment_url()
-    test_explicit_session_token_and_url_override()
-    test_missing_url_and_auth_are_rejected()
-    test_incomplete_and_ambiguous_auth_are_rejected_without_secrets()
-    test_unknown_and_duplicate_options_are_rejected_without_secrets()
-    print("all connection tests passed")
+    tests = [value for name, value in globals().copy().items()
+             if name.startswith("test_") and callable(value)]
+    for test in tests:
+        test()
+    print(f"all {len(tests)} connection tests passed")

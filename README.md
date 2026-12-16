@@ -1,5 +1,7 @@
 # ocotillo-shotgun
 
+Requires **Ocotillo 0.14.6 or later**; Python interop uses `(ocotillo python)`.
+
 A small ShotGrid query DSL for [Ocotillo Scheme](https://pypi.org/project/ocotillo-scheme/). It builds the native Python arguments expected by `shotgun_api3` and exposes a Scheme constructor for the real `shotgun_api3.Shotgun` client.
 
 ## Setup
@@ -15,7 +17,7 @@ uv build
 
 For local credentials, copy `.env.example` to `.env` in the directory from which you run your application. `(Shotgun)` loads `.env` when invoked (not when the library is imported), resolving it from the **current working directory**—not relative to the library source or package. `python-dotenv` leaves process environment values intact by default; explicit Scheme options retain the precedence described below.
 
-Keep `.env` private. It is ignored by Git, but do not commit it, share it, or expose its contents in logs. Use `.env.example` only as a placeholder template, and use a protected secret store for deployed credentials. Tests should use temporary working directories and placeholder credentials rather than any personal `.env`; `uv run python test_connection.py` patches the Shotgun constructor and makes no network request.
+Keep `.env` private. It is ignored by Git, but do not commit it, share it, or expose its contents in logs. Use `.env.example` only as a placeholder template, and use a protected secret store for deployed credentials. Tests should use temporary working directories and placeholder credentials rather than any personal `.env`; `uv run python test_connection.py` intercepts upstream network entry points and makes no network request.
 
 `uv sync` installs the project and its dependencies into the project environment. The project is packaged as `ocotillo_shotgun_provider`; it registers its bundled Scheme library source with Ocotillo through the `ocotillo.library_sources` entry point. The same library directory is configured for checkout use, so `(ocotillo shotgun)` can be imported by Ocotillo without copying the library.
 
@@ -55,9 +57,26 @@ The constructor also accepts an explicit association list of Scheme symbols or s
              (auth_token . "current-two-factor-token"))))
 ```
 
-Explicit values override same-named environment values. If any explicit authentication field is supplied, it selects an explicit authentication configuration: environment authentication credentials are not inherited, preventing accidentally mixing modes. An explicit URL can override `SHOTGUN_URL`; if omitted, that environment URL is used. Without explicit auth settings, all configured environment auth fields are considered and ambiguity/incompleteness is rejected. The association list must have unique, recognized keys; unknown and duplicate keys are errors. The constructor passes a Python keyword dictionary to the real Shotgun constructor, including `base_url` (the Python API calls the URL argument `base_url`).
+Explicit values override same-named environment values. If any explicit authentication field is supplied, it selects an explicit authentication configuration: environment authentication credentials are not inherited, preventing accidentally mixing modes. An explicit URL can override `SHOTGUN_URL`; if omitted, that environment URL is used. Without explicit auth settings, all configured environment auth fields are considered and ambiguity/incompleteness is rejected. The association list must have unique, recognized keys; unknown and duplicate keys are errors. Authentication options are passed as Python constructor keywords, including `base_url` (the Python API calls the URL argument `base_url`).
 
-Offline connection tests patch the real constructor to avoid network access; they exercise each auth mode, overrides, and invalid configurations.
+### Per-client transport settings
+
+The same options alist also accepts `timeout_secs` and `max_rpc_attempts`:
+
+```scheme
+;; Inherit the URL and complete authentication configuration from the environment.
+(define sg
+  (Shotgun '((timeout_secs . 12) (max_rpc_attempts . 1))))
+```
+
+- `timeout_secs`: a positive finite real number of seconds (fractional values are supported). It sets `sg.config.timeout_secs`, the upstream blocking socket/transport timeout, **not** an overall request deadline.
+- `max_rpc_attempts`: a positive exact integer, setting `sg.config.max_rpc_attempts`. `1` disables retries in the upstream transport retry loop. It does **not** disable the separate upstream HTTP 502/504 retry mechanism, which uses its own constants.
+
+Booleans, zero/negative values, nonfinite timeouts, and inexact attempt counts (such as `1.0`) are rejected. Omitted settings retain upstream defaults (currently `None` for timeout and `3` transport attempts in shotgun-api3 3.10.5). No new environment variables or `connect` option are introduced. Transport-only options do not select explicit authentication or suppress environment credentials. Symbol and string keys are equivalent, including for duplicate detection. Validation diagnostics do not include option values.
+
+Settings apply to this client only, before **any** capability or authentication request; no global socket default or upstream class is modified. The returned object is still the actual `shotgun_api3.Shotgun`, not a wrapper or subclass. Initialization remains eager like the upstream default constructor: the bridge constructs with `connect=False`, applies settings, then loads server capabilities. Because upstream exchanges a supplied 2FA `auth_token` even with `connect=False`, the bridge withholds it during construction, restores it after configuration, and exchanges it after capability discovery. On successful exchange it retains the session token and clears login/password/auth_token exactly as upstream does. Network failures continue to propagate normally.
+
+Offline connection tests exercise real upstream initialization with mocked network entry points, including 2FA exchange and credential cleanup, settings on the very first request, auth precedence, defaults, isolation, unchanged global socket timeout, and value-free validation. Run from the repository root with `uv run python test_connection.py`; all Python test functions in that file are executed.
 
 ## Query API
 
@@ -117,7 +136,7 @@ A focused linked-entity filter can be written directly with `is`. This Scheme qu
 ShotGrid's `find` queries one entity type at a time; this DSL does not provide joins. To fetch Versions linked to a Project's Shots, query the Shots first, then pass their references to a second Versions query. `(entity-reference record)` converts a Python entity record returned by `find` (a dict with `"type"` and `"id"`) into the DSL reference form. Query results stay Python-native; convert the returned Python list only when applying Scheme list operations such as `map`:
 
 ```scheme
-(import (scheme base) (scheme python) (ocotillo shotgun))
+(import (scheme base) (ocotillo python) (ocotillo shotgun))
 
 (define shots
   (find sg
