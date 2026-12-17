@@ -23,8 +23,9 @@ Keep `.env` private. It is ignored by Git, but do not commit it, share it, or ex
 
 ## Interactive demo
 
-The [Shotgun Demo](demo/README.md) covers basic queries, async/await and
-simulated status updates. It has its own uv project, lockfile and virtual
+The [Shotgun Demo](demo/README.md) covers basic queries, async/await,
+status updates and batch writes. Both write examples run locally.
+The demo has its own uv project, lockfile and virtual
 environment in `demo/`. Installing `ocotillo-shotgun` alone leaves out
 Reactive and Qt.
 
@@ -364,6 +365,36 @@ and its special handling of thumbnail uploads.
 
 If you also need list operations, `(prefix (scheme list) list-)` keeps
 `list-find` and `list-delete!` separate from the ShotGrid operations.
+
+## Batch writes
+
+`create-request`, `update-request` and `delete-request` each describe one
+write. They take the same arguments as their immediate counterparts except
+for the client. Only `batch!` sends the list to ShotGrid.
+
+```scheme
+(import (scheme base) (prefix (ocotillo shotgun) sg:))
+
+(define (reorganize-tasks! sg project shot task obsolete)
+  (define requests
+    (list
+      (sg:create-request 'Task
+        `((project . ,project) (entity . ,shot) (content . "Lighting")))
+      (sg:update-request task '((sg_status_list . "fin")))
+      (sg:delete-request obsolete)))
+  (sg:batch! sg requests))
+```
+
+Calling this procedure on a live client creates a Lighting Task, marks
+`task` final and retires `obsolete`. Try the [Batch Writes demo](demo/README.md#batch-writes)
+to run it against local data.
+
+`batch!` checks every request, including targets and links, before sending
+one [SDK transaction](https://developers.shotgridsoftware.com/python-api/reference.html#shotgun_api3.shotgun.Shotgun.batch).
+The writes succeed or fail together. Results follow request order. Here the
+list contains the new Task, the updated Task and the delete boolean. Each
+entity contains only the fields the SDK returned. An empty list returns
+`'()` without a client call. SDK errors propagate to the caller.
 
 ## Python embedding
 

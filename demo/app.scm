@@ -43,9 +43,10 @@
       (tab "Basic Usage" "basic-tab" 0)
       (tab "Async/Await" "async-tab" 1)
       (tab "Writing Data" "writing-tab" 2)
+      (tab "Batch Writes" "batch-tab" 3)
       (label (if offline? "●   Offline" "●   Live · read only")
         (properties (class "mode")))))
-  (.insertStretch (.layout panel) 5 1)
+  (.insertStretch (.layout panel) 6 1)
   panel)
 
 (define (build-window)
@@ -57,7 +58,9 @@
       (example-page "async-page" "Async/Await"
         "Run the query, then click Add one while you wait." "async_tasks")
       (example-page "writing-page" "Writing Data"
-        "Choose a new status, then save. Changes stay in the demo." "write_task")))
+        "Choose a new status, then save. Changes stay in the demo." "write_task")
+      (example-page "batch-page" "Batch Writes"
+        "Run three changes in one transaction. All changes stay in the demo." "batch_tasks")))
   (define root
     (row (properties (margins 0) (spacing 0) (objectName "shotgun-demo")
            (windowTitle "Shotgun Demo") (styleSheet (qss "shotgun-demo.qss")))

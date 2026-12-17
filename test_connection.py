@@ -636,6 +636,100 @@ def test_writes_convert_links_and_preserve_server_snapshots():
     ]
 
 
+def test_batch_compiles_mixed_requests_in_one_sdk_call():
+    """Run the SDK's batch translation and result parsing without a network."""
+    client = shotgun_api3.Shotgun(
+        "https://example.invalid", script_name="test", api_key="fake", connect=False
+    )
+    project = {"type": "Project", "id": 42, "name": "Show"}
+    replies = [
+        {"type": "Task", "id": 8},
+        {"type": "Task", "id": 7, "sg_status_list": "fin", "project": project},
+        False,
+    ]
+    env = {"__name__": "__main__", "sg": client, "link": project}
+    session = ocotillo.Session(env)
+    with patch.object(client, "_call_rpc", return_value=replies) as rpc:
+        session.run("""
+            (import (scheme base) (ocotillo python) (ocotillo shotgun))
+            (define task (dict->entity (make-dict "type" "Task" "id" 7 "content" "Prep")))
+            (define requests
+              (list (create-request 'Task `((project . ,(dict->entity link))))
+                    (update-request task '((sg_status_list . "fin")))
+                    (delete-request (entity 'Note 9))))
+            """)
+        rpc.assert_not_called()
+        session.run("""
+            (define results (batch! sg requests))
+            (define created (car results))
+            (define updated (cadr results))
+            (define valid
+              (and (list? results) (= (length results) 3)
+                   (= (entity-id created) 8) (not (created 'project #f))
+                   (equal? (entity-site created) "example.invalid")
+                   (= (entity-id updated) 7) (equal? (updated 'sg_status_list) "fin")
+                   (equal? (entity-site (updated 'project)) "example.invalid")
+                   (not (updated 'content #f)) (equal? (task 'content) "Prep")
+                   (not (task 'sg_status_list #f)) (eq? (list-ref results 2) #f)))
+            """)
+    assert env["valid"] is True
+    rpc.assert_called_once_with("batch", [
+        {"request_type": "create", "type": "Task", "return_fields": ["id"],
+         "fields": [{"field_name": "project", "value": {"type": "Project", "id": 42}}]},
+        {"request_type": "update", "type": "Task", "id": 7,
+         "fields": [{"field_name": "sg_status_list", "value": "fin"}]},
+        {"request_type": "delete", "type": "Note", "id": 9},
+    ])
+
+
+def test_batch_checks_all_requests_before_submitting():
+    """An empty batch or a single invalid request must leave the client idle."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    other.find_one.return_value = {"type": "Task", "id": 7}
+    session = ocotillo.Session({"__name__": "__main__", "sg": client, "other": other})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define foreign (find-one other (query 'Task (select 'id))))
+        (define first (create-request "Task" '((content . "Prep"))))
+        (define empty (null? (batch! sg '())))
+        """)
+    assert session.env["empty"] is True
+    assert_validation_error(lambda: session.run("(batch! sg first)"), "list of write requests")
+    for last, message in [
+        ("foreign", "expected a write request"),
+        ("(create-request #f '())", "entity type"),
+        ("(update-request 7 '())", "expected an entity"),
+        ("(update-request (entity 'Task 4) '((id . 3)))", "identity field"),
+        ("(delete-request foreign)", "different site"),
+        ("(update-request foreign '())", "different site"),
+        ("(create-request 'Note (list (cons 'note_links (list foreign))))", "different site"),
+    ]:
+        assert_validation_error(
+            lambda: session.run(f"(batch! sg (list first {last}))"), message
+        )
+    assert client.method_calls == []
+
+
+def test_batch_propagates_failures_without_replaying_requests():
+    """A failed batch stays a single call even with a generated list of writes."""
+    client = Mock()
+    client.batch.side_effect = RuntimeError("batch rejected")
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define tasks (list (entity 'Task 2) (entity 'Task 1)))
+        """)
+    assert_validation_error(
+        lambda: session.run("(batch! sg (map delete-request tasks))"), "batch rejected"
+    )
+    assert client.method_calls == [call.batch([
+        {"request_type": "delete", "entity_type": "Task", "entity_id": 2},
+        {"request_type": "delete", "entity_type": "Task", "entity_id": 1},
+    ])]
+
+
 def test_write_validation_precedes_client_calls():
     """Reject invalid targets, duplicate fields and known site conflicts."""
     client, other = Mock(), Mock()

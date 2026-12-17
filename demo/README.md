@@ -17,6 +17,8 @@ The **Async/Await** tab shows how a click counter stays responsive during a quer
 5. In **Writing Data**, choose **Final** for Matchmove. The saved status stays
    **ip** until you click **Save status**. Switch languages to compare
    how each example uses the returned Task.
+6. In **Batch Writes**, review the three changes and click **Run batch**.
+   Compare the results with the order of the requests.
 
 ## Setup
 
@@ -84,8 +86,8 @@ remains a compatibility alias for `main.scm`.
 
 The app is offline by default. Pass `--offline` to select sample mode explicitly.
 In live mode, **Basic Usage** and **Async/Await** each initialize their own
-client on the first query. **Writing Data** always uses a
-local sample. `--check` and `--smoke` always run offline.
+client on the first query. **Writing Data** and **Batch Writes** always
+use local samples. `--check` and `--smoke` always run offline.
 
 If a live query fails, check the authentication settings, site access and
 permissions for the standard Task fields. Restart after changing credentials.
@@ -102,6 +104,7 @@ navigation, the code editor, headings and the surrounding frame.
 | Basic Usage | [tasks.scm](tasks.scm) | [tasks.py](tasks.py) |
 | Async/Await | [async_tasks.scm](async_tasks.scm) | [async_tasks.py](async_tasks.py) |
 | Writing Data | [write_task.scm](write_task.scm) | [write_task.py](write_task.py) |
+| Batch Writes | [batch_tasks.scm](batch_tasks.scm) | [batch_tasks.py](batch_tasks.py) |
 
 The Scheme examples use `(prefix (ocotillo shotgun) sg:)` so you can see
 which calls come from Shotgun. In Basic Usage, `sg:find` queries Shotgun
@@ -110,7 +113,7 @@ and `find` from `(scheme list)` looks up the selected task locally.
 Each example imports a ready-to-use `sg` client. The Scheme library
 [`(shotgun-demo)`](shotgun-demo.sld) and Python module
 [`demo_client`](demo_client.py) handle connection setup, offline data and
-the delay for background reads. The client always keeps updates local.
+the delay for background reads. The client always keeps writes local.
 
 Run any example on its own from this directory. Both languages default to
 offline data. Append `--live` to either read example to query ShotGrid.
@@ -182,6 +185,22 @@ uv run --no-env-file ocotillo write_task.scm
 uv run --no-env-file python write_task.py
 ```
 
+## Batch Writes
+
+The Scheme example builds a list with `sg:create-request`, `sg:update-request`
+and `sg:delete-request`. Switch to Python to see the equivalent SDK dictionaries.
+Click **Run batch** to submit the list with `sg:batch!`. The preview changes
+to show the new Lighting Task ID, Matchmove's saved status and whether
+Temporary lighting was deleted.
+
+The button disables after the batch runs. Restart the demo to reset the
+sample. The batch runs entirely in memory, even with `--live`.
+
+```sh
+uv run --no-env-file ocotillo batch_tasks.scm
+uv run --no-env-file python batch_tasks.py
+```
+
 ## Bounds and limitations
 
 - Each query reads at most 20 Tasks per request. **Basic Usage** sorts by
@@ -208,14 +227,15 @@ QT_QPA_PLATFORM=offscreen uv run --no-env-file --frozen --no-sync ocotillo main.
 The `--no-env-file` flag prevents uv from loading dotenv values. The checks
 run with generated data and make zero live requests.
 
-`test_demo.scm` checks field formatting, local status updates and both read queries.
+`test_demo.scm` checks field formatting, both local write examples and both read queries.
 `--check` loads the queries from Basic Usage and Async/Await and verifies
 their fields, filters, limits and offline results. `--smoke` clicks the
-full-width query button, compares all six code panes with the source files,
+full-width query button, compares all eight code panes with the source files,
 and checks that selection survives sorting and refreshing. It also checks that the window starts
 maximized, clicks the counter while the query is pending, and verifies
 that the task count updates without resetting the counter. It checks that
-the sample status changes only on save and survives a tab switch.
+the sample status changes only on save and survives a tab switch. It also runs
+the batch and checks all three results after switching tabs.
 
 For the normal credential-free interactive demo (offline by default):
 

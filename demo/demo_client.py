@@ -39,6 +39,7 @@ def sample_tasks():
 
 
 initial_task = sample_tasks()[29]
+obsolete_task = {**initial_task, "id": 1032, "content": "Temporary lighting"}
 
 
 class DemoClient:
@@ -47,6 +48,7 @@ class DemoClient:
     def __init__(self, connect=None):
         self.connect = connect
         self.readers = {}
+        self.batch_tasks = {task["id"]: task for task in (initial_task, obsolete_task)}
 
     def find(self, entity_type, filters, fields, *, limit, order=None):
         """Keep the UI and background requests on separate SDK connections."""
@@ -77,6 +79,30 @@ class DemoClient:
     def update(self, kind, task_id, fields):
         """Return the edited Task without contacting a live site."""
         return {**initial_task, "type": kind, "id": task_id, **fields}
+
+    def batch(self, requests):
+        """Apply the example's Task writes locally once every operation succeeds."""
+        tasks = self.batch_tasks.copy()
+        results = []
+        for request in requests:
+            if request["entity_type"] != "Task":
+                raise ValueError("The demo only supports Tasks")
+            match request["request_type"]:
+                case "create":
+                    task_id = max(tasks, default=0) + 1
+                    record = {"type": "Task", "id": task_id}
+                    tasks[task_id] = {**record, **request["data"]}
+                    results.append(record)
+                case "update":
+                    task_id = request["entity_id"]
+                    tasks[task_id] = {**tasks[task_id], **request["data"]}
+                    results.append({"type": "Task", "id": task_id, **request["data"]})
+                case "delete":
+                    results.append(tasks.pop(request["entity_id"], None) is not None)
+                case _:
+                    raise ValueError("Unknown batch operation")
+        self.batch_tasks = tasks
+        return results
 
 
 def connect():

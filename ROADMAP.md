@@ -4,13 +4,14 @@
 
 ## Where we are on 2026-12-16
 
-The package declares version `0.1.0` and requires Ocotillo 0.14.8 or later. It supports linked-entity reads and single-record writes. It uses the Python bridge in `src/ocotillo_shotgun_provider/client.py` to apply per-client timeout and retry settings before the first request.
+The package declares version `0.1.0` and requires Ocotillo 0.14.8 or later. It supports linked-entity reads, individual writes and batch writes. It uses the Python bridge in `src/ocotillo_shotgun_provider/client.py` to apply per-client timeout and retry settings before the first request.
 
 | Area | Evidence from the working tree |
 | --- | --- |
 | Query DSL | Scoped predicates, nested groups, linked records, field selection, sorting and limits work offline. |
 | Execution | `find-one` returns an entity or `#f`. Tests cover injected clients and SDK reads and writes with intercepted HTTP. |
 | Writes | `create!` and `update!` return fresh server snapshots. `delete!` and `revive!` return SDK booleans. Applications control refreshes. |
+| Batch writes | `batch!` submits create, update and delete requests in one transaction and returns results in request order. |
 | Connection | Tests cover script, human, two-factor and session credentials, precedence and settings before the first request. |
 | Packaging | Built the source distribution and wheel. All 42 Scheme checks and 32 Python tests passed in the checkout and again from the wheel outside the repo. |
 | First use | `example.scm` imports `(ocotillo python)` and runs in the checkout and from the installed wheel. |
@@ -74,6 +75,5 @@ Propose a one-based, exact positive page with an explicit positive limit. Reject
 
 ## Later decisions
 
-- Design `batch!` separately, including the request format, validation and error handling.
 - Consider opt-in schema helpers when projects need field discovery. Keep compilation usable offline.
 - Keep automatic joins, caching, optimistic updates and UI scheduling in the application.

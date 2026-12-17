@@ -1,6 +1,6 @@
 # Architecture of ocotillo-shotgun
 
-`(ocotillo shotgun)` exposes queries and single-entity writes through one Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one.
+`(ocotillo shotgun)` exposes queries, individual writes and batch writes through one Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one.
 
 ## How a read works today
 
@@ -89,7 +89,7 @@ Use `dict->entity` to apply the same conversion to a single Python record withou
 
 The client supplies its site through `config.server`. A missing server gives the record site `#f`, which compares equal only to another unknown site. The compiler emits only type and ID for filter values, so the caller is responsible for using links on the correct site.
 
-### Single reads and writes
+### Single reads and write operations
 
 `find-one` shares the query compiler and option builder with `find`. It passes
 the order when supplied and lets the SDK's `find_one` method impose a limit of
@@ -103,6 +103,13 @@ lists and vectors and reduces linked entities to type and ID. The SDK
 response goes through the same conversion as a read, so an update preserves
 the previous snapshot and never merges stale fields into the result.
 `delete!` and `revive!` pass the target type and ID and return SDK booleans.
+
+The three request constructors retain their targets and fields in private
+Scheme records. Once the client is known, `batch!` uses the same site checks
+and field conversion as individual writes. It compiles the whole list before
+calling the SDK's `batch` method once. Each result is decoded according to
+its matching request, preserving delete booleans and tagging returned
+entities with the client site.
 
 The application owns optimistic display changes, recovery and refreshes.
 Refreshing a filtered list can change both membership and order. No mutation

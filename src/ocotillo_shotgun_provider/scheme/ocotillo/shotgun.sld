@@ -13,7 +13,8 @@
           entity entity? entity-type entity-id entity-site entity=? entity-reference
           entity-display-name
           compile-filter compile-query find find-one dict->entity entity->dict Shotgun
-          create! update! delete! revive!)
+          create! update! delete! revive!
+          create-request update-request delete-request batch!)
   (begin
     ;; Relation shorthand is expanded only inside `where`; ordinary Scheme
     ;; operators remain untouched elsewhere. Values are normal expressions.
@@ -551,13 +552,17 @@
           fields)
         data))
 
+    (define (create-type kind)
+      (let ((name (key-name kind)))
+        (unless (nonempty? name)
+          (error "Shotgun write: expected a nonempty entity type"))
+        (str name)))
+
     ;; A write returns the SDK's projection. Do not merge old fields, change
     ;; the input entity, or issue an implicit read on behalf of the caller.
     (define (create! sg kind fields)
-      (let ((site (client-site sg)) (name (key-name kind)))
-        (unless (nonempty? name)
-          (error "create!: expected a nonempty entity type"))
-        (read-entity site (.create sg (str name) (write-data site fields)))))
+      (let ((site (client-site sg)))
+        (read-entity site (.create sg (create-type kind) (write-data site fields)))))
 
     (define (update! sg record fields)
       (let ((site (client-site sg)))
@@ -573,5 +578,54 @@
     (define (revive! sg record)
       (check-write-entity (client-site sg) record)
       (.revive sg (symbol->string (entity-type record)) (entity-id record)))
+
+    ;; Keep the original entities until batch! knows which site to check.
+    (define-record-type <write-request>
+      (make-request operation target fields)
+      write-request?
+      (operation request-operation)
+      (target request-target)
+      (fields request-fields))
+
+    (define (create-request kind fields)
+      (make-request 'create kind fields))
+
+    (define (update-request record fields)
+      (make-request 'update record fields))
+
+    (define (delete-request record)
+      (make-request 'delete record '()))
+
+    (define (compile-request site request)
+      (unless (write-request? request)
+        (error "batch!: expected a write request"))
+      (let* ((op (request-operation request))
+             (target (request-target request))
+             (result (make-dict "request_type" (symbol->string op))))
+        (if (eq? op 'create)
+            (dict-set! result "entity_type" (create-type target))
+            (begin
+              (check-write-entity site target)
+              (dict-set! result "entity_type" (symbol->string (entity-type target)))
+              (dict-set! result "entity_id" (entity-id target))))
+        (unless (eq? op 'delete)
+          (dict-set! result "data" (write-data site (request-fields request))))
+        result))
+
+    (define (batch! sg requests)
+      (unless (list? requests)
+        (error "batch!: expected a list of write requests"))
+      (if (null? requests)
+          '()
+          (let* ((site (client-site sg))
+                 (calls (map (lambda (request) (compile-request site request)) requests))
+                 (results (vector->list (.batch sg (list->python-list calls)))))
+            (unless (= (length results) (length requests))
+              (error "batch!: expected one result per request"))
+            (map (lambda (request result)
+                   (if (eq? (request-operation request) 'delete)
+                       result
+                       (read-entity site result)))
+                 requests results))))
   )
 )

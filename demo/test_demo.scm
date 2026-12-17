@@ -3,7 +3,7 @@
         (srfi 64) (shotgun-demo) (demo-checks) (only datetime datetime)
         (only (srfi 152) string-contains)
         (only demo_client DemoClient)
-        (only (ocotillo shotgun) dict->entity entity entity-id update!))
+        (only (ocotillo shotgun) dict->entity entity entity-id update! batch!))
 (test-begin "shotgun-demo")
 (define runner (test-runner-current))
 
@@ -34,6 +34,13 @@
 (test-equal "update preserves the Task ID" (entity-id initial-task) (entity-id updated))
 (test-equal "update returns the saved status" "fin" (updated 'sg_status_list))
 (test-equal "the initial task stays unchanged" "ip" (initial-task 'sg_status_list))
+
+(define requests (.evaluate (example-session "batch_tasks") 'requests))
+(define results (batch! local-only requests))
+(test-equal "batch creates a new Task" 1033 (entity-id (car results)))
+(test-equal "batch saves the status" "fin" ((cadr results) 'sg_status_list))
+(test-equal "batch deletes the obsolete Task" #t (list-ref results 2))
+(test-equal "batch leaves the other examples alone" "ip" (initial-task 'sg_status_list))
 
 (check-query)
 (test-end "shotgun-demo")
