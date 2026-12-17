@@ -310,6 +310,29 @@
              (dict-ref unfiltered-query "order-specified?")
              (dict-ref unfiltered-query "limit-specified?")))
 
+(define paged-query
+  (compile-query
+    (query 'Version
+      (page 2)
+      (preset "CUT_SHOT_VERSIONS" '((cut_id . 42)))
+      (retired-only #f)
+      (select 'code)
+      (include-archived-projects #f)
+      (preset "LATEST" '(("latest_by" . "ENTITIES_CREATED_AT")))
+      (limit 20))))
+(check "read options preserve explicit false values and clause order is flexible"
+       '(2 20 #f #f)
+       (python-dict->alist paged-query
+         '("page" "limit" "retired_only" "include_archived_projects")))
+(check "presets preserve order and use native parameter dictionaries"
+       (list (make-dict "preset_name" "CUT_SHOT_VERSIONS" "cut_id" 42)
+             (make-dict "preset_name" "LATEST" "latest_by" "ENTITIES_CREATED_AT"))
+       (python-list->list (dict-ref paged-query "additional_filter_presets")))
+(check "omitted read options add no compiled keys"
+       '(#f #f #f #f)
+       (map (lambda (key) (dict-exists? unfiltered-query key))
+            '("page" "retired_only" "include_archived_projects" "additional_filter_presets")))
+
 (define nested-query
   (compile-query
    (query "Version"
@@ -322,6 +345,40 @@
        (dict-ref outer-group "filter_operator"))
 (check "nested group filters remain native Python lists" 2
        (length (python-list->list (dict-ref outer-group "filters"))))
+
+(define report-query
+  (compile-query
+    (query 'Task
+      (select (count 'id 'task-count) (latest 'due_date))
+      (group-by 'project (group 'created_at 'month 'desc) (asc 'sg_status_list))
+      (include-archived-projects #f))))
+(check "summary fields keep aliases local"
+       (list (make-dict "field" "id" "type" "count")
+             (make-dict "field" "due_date" "type" "latest"))
+       (python-list->list (dict-ref report-query "summary_fields")))
+(check "grouping preserves nesting order, intervals and direction"
+       '(("project" "exact" "asc") ("created_at" "month" "desc")
+         ("sg_status_list" "exact" "asc"))
+       (map (lambda (spec) (python-dict->alist spec '("field" "type" "direction")))
+            (python-list->list (dict-ref report-query "grouping"))))
+(check "summary query shares archive visibility and omits row options"
+       '(#f #f #f #f)
+       (list (dict-ref report-query "include_archived_projects")
+             (dict-exists? report-query "fields")
+             (dict-exists? report-query "order")
+             (dict-exists? report-query "limit")))
+
+(define (operation-name operation)
+  (let* ((request (compile-query (query 'Task (select (operation 'example)))))
+         (field (car (python-list->list (dict-ref request "summary_fields")))))
+    (dict-ref field "type")))
+(check "all aggregation names match the ShotGrid SDK"
+       '("record_count" "count" "sum" "maximum" "minimum" "average"
+         "earliest" "latest" "percentage" "status_percentage" "status_list"
+         "checked" "unchecked")
+       (map operation-name
+            (list record-count count sum maximum minimum average earliest latest
+                  percentage status-percentage status-list checked unchecked)))
 
 (display "all tests passed")
 (newline)

@@ -3,17 +3,30 @@
           (scheme process-context)
           (ocotillo python)
           (only (ocotillo classes) define-class)
-          (only builtins object str)
+          (only builtins object str bytearray)
+          (only (srfi 152) string-contains string-join)
           (rename (only ocotillo_shotgun_provider.client configured_shotgun)
                   (configured_shotgun python-shotgun))
           (only dotenv load_dotenv)
           (only (srfi 69) make-hash-table hash-table-set! hash-table-ref hash-table-walk)
           (srfi 177))
   (export where select filter is in all any order asc desc limit query
+          page retired-only include-archived-projects preset
+          text-search projects
+          note-thread activity-stream fields min-id max-id
+          activity-stream? activity-update?
+          summarize summary? groups group-by group group? group-name group-value
+          record-count count sum maximum minimum average earliest latest
+          percentage status-percentage status-list checked unchecked
           entity entity? entity-type entity-id entity-site entity=? entity-reference
           entity-display-name
+          schema schema-entities schema-fields schema-field
+          field? field-name field-entity-type field-site field-property-editable?
+          create-field! update-field! delete-field!
+          upload! download download! attachment-url
+          upload-thumbnail! upload-filmstrip! share-thumbnail!
           compile-filter compile-query find find-one dict->entity entity->dict Shotgun
-          create! update! delete! revive!
+          create! update! delete! revive! add-links remove-links
           create-request update-request delete-request batch!)
   (begin
     ;; Relation shorthand is expanded only inside `where`; ordinary Scheme
@@ -65,7 +78,8 @@
 
     (define-syntax where
       (syntax-rules ()
-        ((_ predicate) (list 'where (where-filter predicate)))))
+        ((_ predicate) (list 'where (where-filter predicate)))
+        ((_ kind predicate) (list 'where kind (where-filter predicate)))))
 
     ;; all/any/is and the generic filter constructor remain available as
     ;; ordinary Scheme procedures and as the backwards-compatible escape hatch.
@@ -78,13 +92,13 @@
     (define (filter field relation value)
       (if (not (string? relation))
           (error "filter relation must be a string" relation)
-          (list 'condition (field-name field) relation value)))
+          (list 'condition (field-key field) relation value)))
 
     (define (asc field)
-      (list 'sort-spec (field-name field) "asc"))
+      (list 'sort-spec (field-key field) "asc"))
 
     (define (desc field)
-      (list 'sort-spec (field-name field) "desc"))
+      (list 'sort-spec (field-key field) "desc"))
 
     (define (order . specifications)
       (cons 'order specifications))
@@ -92,16 +106,89 @@
     (define (limit count)
       (list 'limit count))
 
+    (define (projects . records)
+      (cons 'projects records))
+
+    (define (page number)
+      (list 'page number))
+
+    (define (retired-only enabled?)
+      (list 'retired-only enabled?))
+
+    (define (include-archived-projects enabled?)
+      (list 'include-archived-projects enabled?))
+
+    (define (preset name parameters)
+      (list 'preset name parameters))
+
     (define (third items)
       (car (cdr (cdr items))))
 
     (define (fourth items)
       (car (cdr (cdr (cdr items)))))
 
-    (define (field-name field)
+    (define (field-key field)
       (cond ((symbol? field) (symbol->string field))
             ((string? field) field)
             (else (error "field name must be a symbol or string" field))))
+
+    ;; ShotGrid keys summary results by source field. Keep the alias local
+    ;; so the same selection can decode totals and every level of grouping.
+    (define-record-type <aggregate>
+      (make-aggregate operation field alias)
+      aggregate?
+      (operation aggregate-operation)
+      (field aggregate-field)
+      (alias aggregate-alias))
+
+    (define (summary-name value)
+      (let ((name (field-key value)))
+        (when (string=? name "")
+          (error "summarize: expected a nonempty name"))
+        name))
+
+    (define (aggregation operation)
+      (lambda (field . alias)
+        (when (> (length alias) 1)
+          (error "summarize: expected at most one alias" operation))
+        (let ((name (summary-name field)))
+          (make-aggregate operation name
+            (if (null? alias) name (summary-name (car alias)))))))
+
+    (define record-count (aggregation "record_count"))
+    (define count (aggregation "count"))
+    (define sum (aggregation "sum"))
+    (define maximum (aggregation "maximum"))
+    (define minimum (aggregation "minimum"))
+    (define average (aggregation "average"))
+    (define earliest (aggregation "earliest"))
+    (define latest (aggregation "latest"))
+    (define percentage (aggregation "percentage"))
+    (define status-percentage (aggregation "status_percentage"))
+    (define status-list (aggregation "status_list"))
+    (define checked (aggregation "checked"))
+    (define unchecked (aggregation "unchecked"))
+
+    (define-record-type <group-spec>
+      (make-group-spec field kind direction)
+      group-spec?
+      (field group-field)
+      (kind group-kind)
+      (direction group-direction))
+
+    (define (group field kind . direction)
+      (let ((sort (if (null? direction) "asc" (field-key (car direction)))))
+        (unless (and (<= (length direction) 1) (member sort '("asc" "desc")))
+          (error "group: expected asc or desc"))
+        (make-group-spec (summary-name field) (summary-name kind) sort)))
+
+    (define (group-by . levels)
+      (define (normalize level)
+        (cond ((group-spec? level) level)
+              ((and (pair? level) (eq? (car level) 'sort-spec) (= (length level) 3))
+               (group (cadr level) 'exact (third level)))
+              (else (group level 'exact))))
+      (cons 'group-by (map normalize levels)))
 
     ;; ShotGrid simple-filter operators are strings in its API payload.
     (define (is field value)
@@ -131,7 +218,7 @@
                 (car fallback)))
           (when (> (length fallback) 1)
             (error "entity: expected at most one default"))
-          (let ((name (field-name key)))
+          (let ((name (field-key key)))
             (cond ((string=? name "type") type)
                   ((string=? name "id") id)
                   (fields (hash-table-ref fields name missing))
@@ -221,54 +308,90 @@
              (cons (car items) (list-filter predicate (cdr items))))
             (else (list-filter predicate (cdr items)))))
 
+    ;; Keep clauses keyed by name so an explicit #f or zero stays distinct
+    ;; from an omitted option. Only presets may occur more than once.
+    (define-record-type <query>
+      (make-query kind clauses)
+      query?
+      (kind query-kind)
+      (clauses query-clauses))
+
+    (define (check-clause clause)
+      (unless (and (pair? clause) (list? clause))
+        (error "query: expected a clause" clause))
+      (case (car clause)
+        ((where)
+         (when (= (length clause) 3)
+           (error "query: a where clause with an entity type belongs in text-search"))
+         (unless (and (= (length clause) 2) (not (null? (cadr clause))))
+           (error "query: where requires a nonempty predicate")))
+        ((select) #t)  ;; Checked together with group-by in query.
+        ((group-by)
+         (when (null? (cdr clause))
+           (error "query: group-by requires at least one field")))
+        ((order) #t)  ;; Individual sort specs are checked by compile-order-spec.
+        ((limit)
+         (unless (and (= (length clause) 2) (exact-integer? (cadr clause))
+                      (>= (cadr clause) 0))
+           (error "query: limit must be a nonnegative exact integer")))
+        ((page)
+         (unless (and (= (length clause) 2) (exact-integer? (cadr clause))
+                      (> (cadr clause) 0))
+           (error "query: page must be a positive exact integer")))
+        ((retired-only include-archived-projects)
+         (unless (and (= (length clause) 2) (boolean? (cadr clause)))
+           (error "query: expected a boolean" (car clause))))
+        ((preset)
+         (unless (and (= (length clause) 3) (nonempty? (cadr clause))
+                      (list? (third clause)))
+           (error "query: preset requires a name and parameter association list")))
+        (else (error "query: unknown clause" (car clause)))))
+
+    (define (summary-selection? fields)
+      (and (pair? fields) (aggregate? (car fields))))
+
+    (define (check-summary clauses fields)
+      (for-each
+        (lambda (clause)
+          (unless (memq (car clause) '(select where group-by include-archived-projects))
+            (error "summarize: unsupported query clause" (car clause))))
+        clauses)
+      (let loop ((remaining fields) (sources '()) (aliases '()))
+        (unless (null? remaining)
+          (let ((item (car remaining)))
+            (unless (aggregate? item)
+              (error "summarize: select requires only aggregations"))
+            (let ((source (aggregate-field item)) (alias (aggregate-alias item)))
+              (when (member source sources)
+                (error "summarize: only one aggregation per field" source))
+              (when (member alias aliases)
+                (error "summarize: duplicate result name" alias))
+              (loop (cdr remaining) (cons source sources) (cons alias aliases)))))))
+
     (define (query entity . clauses)
-      (let loop ((remaining clauses) (where-expression '()) (where-seen? #f)
-                 (select-seen? #f) (selected-fields '()) (order-specs '())
-                 (order-seen? #f) (limit-value 0) (limit-seen? #f))
-        (if (null? remaining)
-            (if select-seen?
-                (list 'shotgrid-query
-                      (query-entity-name entity)
-                      where-expression
-                      (map field-name selected-fields)
-                      order-specs limit-value order-seen? limit-seen?)
-                (error "query: select clause is required"))
-            (let ((clause (car remaining)))
-              (if (not (pair? clause))
-                  (error "query: expected where, select, order, or limit clause" clause)
-                  (case (car clause)
-                    ((where)
-                     (cond
-                      ((or where-seen? (not (= (length clause) 2)))
-                       (error "query: expected one where clause" clause))
-                      ;; Only an omitted where may compile to unfiltered reads.
-                      ((null? (cadr clause))
-                       (error "query: where requires a nonempty predicate"))
-                      (else
-                       (loop (cdr remaining) (cadr clause) #t
-                             select-seen? selected-fields order-specs
-                             order-seen? limit-value limit-seen?))))
-                    ((select)
-                     (if select-seen?
-                         (error "query: expected one select clause" clause)
-                         (loop (cdr remaining) where-expression where-seen?
-                               #t (cdr clause) order-specs order-seen?
-                               limit-value limit-seen?)))
-                    ((order)
-                     (if order-seen?
-                         (error "query: expected one order clause" clause)
-                         (loop (cdr remaining) where-expression where-seen?
-                               select-seen? selected-fields (cdr clause) #t
-                               limit-value limit-seen?)))
-                    ((limit)
-                     (if (or limit-seen? (not (= (length clause) 2))
-                             (not (integer? (cadr clause))) (< (cadr clause) 0))
-                         (error "query: limit must be one nonnegative integer" clause)
-                         (loop (cdr remaining) where-expression where-seen?
-                               select-seen? selected-fields order-specs
-                               order-seen? (cadr clause) #t)))
-                    (else
-                     (error "query: expected where, select, order, or limit clause" clause))))))))
+      (let loop ((remaining clauses) (seen '()))
+        (unless (null? remaining)
+          (check-clause (car remaining))
+          (let ((tag (caar remaining)))
+            (when (and (not (eq? tag 'preset)) (memq tag seen))
+              (error "query: duplicate clause" tag))
+            (loop (cdr remaining) (cons tag seen)))))
+      (unless (assq 'select clauses)
+        (error "query: select clause is required"))
+      (let ((fields (cdr (assq 'select clauses))))
+        (cond ((summary-selection? fields) (check-summary clauses fields))
+              ((assq 'group-by clauses) (error "query: group-by requires aggregations"))
+              (else
+               (for-each
+                 (lambda (field)
+                   (when (aggregate? field)
+                     (error "summarize: select requires only aggregations"))
+                   (field-key field))
+                 fields))))
+      (let ((count (assq 'limit clauses)))
+        (when (and (assq 'page clauses) (or (not count) (zero? (cadr count))))
+          (error "query: page requires a positive limit")))
+      (make-query (query-entity-name entity) clauses))
 
     ;; An order specification is constructed with (asc field) or (desc field).
     ;; Multiple specs retain their order in ShotGrid's required list-of-dicts.
@@ -279,10 +402,6 @@
           (error "query: order expects asc/desc field specifications" specification)
           (make-dict "field_name" (cadr specification)
                      "direction" (third specification))))
-
-    ;; A missing where clause is represented by the empty filter expression.
-    ;; Keep it distinct from a regular condition so compile-query emits [] and
-    ;; not a one-element list containing an empty filter list.
 
     ;; Linked fields and filters carry identity only, even for a loaded record.
     (define (python-link record)
@@ -327,24 +446,65 @@
             (else
              (error "unknown filter expression" filter-expression)))))
 
-    ;; Compile into native Python objects for the Shotgun API client. This
-    ;; layer deliberately has no transport, authentication, or HTTP behavior.
-    (define (compile-query query-expression)
-      (if (not (and (pair? query-expression)
-                    (eq? (car query-expression) 'shotgrid-query)))
-          (error "compile-query: expected a query" query-expression)
-          (make-dict
-           "entity" (cadr query-expression)
-           "filters" (if (null? (third query-expression))
-                         (list->python-list '())
-                         (list->python-list
-                          (list (compile-filter (third query-expression)))))
-           "fields" (list->python-list (fourth query-expression))
-           "order" (list->python-list
-                    (map compile-order-spec (list-ref query-expression 4)))
-           "limit" (list-ref query-expression 5)
-           "order-specified?" (list-ref query-expression 6)
-           "limit-specified?" (list-ref query-expression 7))))
+    (define (compile-preset clause)
+      (let ((result (make-dict "preset_name" (str (cadr clause)))))
+        (for-each
+          (lambda (entry)
+            (let ((key (and (pair? entry) (key-name (car entry)))))
+              (unless (nonempty? key)
+                (error "preset: expected a parameter name and value"))
+              (when (dict-exists? result key)
+                (error "preset: duplicate or reserved parameter" key))
+              (dict-set! result key (python-value (cdr entry)))))
+          (third clause))
+        result))
+
+    (define (compile-find-options! result clauses fields)
+      (let ((sort (assq 'order clauses))
+            (count (assq 'limit clauses))
+            (page (assq 'page clauses))
+            (retired (assq 'retired-only clauses))
+            (presets (list-filter (lambda (c) (eq? (car c) 'preset)) clauses)))
+        (dict-set! result "fields" (list->python-list (map field-key fields)))
+        (dict-set! result "order" (list->python-list
+                                    (if sort (map compile-order-spec (cdr sort)) '())))
+        (dict-set! result "limit" (if count (cadr count) 0))
+        (dict-set! result "order-specified?" (and sort #t))
+        (dict-set! result "limit-specified?" (and count #t))
+        (when page (dict-set! result "page" (cadr page)))
+        (when retired (dict-set! result "retired_only" (cadr retired)))
+        (unless (null? presets)
+          (dict-set! result "additional_filter_presets"
+                     (list->python-list (map compile-preset presets))))))
+
+    (define (compile-summary-options! result clauses fields)
+      (define (compile-aggregate item)
+        (make-dict "field" (aggregate-field item) "type" (aggregate-operation item)))
+      (define (compile-group spec)
+        (make-dict "field" (group-field spec) "type" (group-kind spec)
+                   "direction" (group-direction spec)))
+      (dict-set! result "summary_fields" (list->python-list (map compile-aggregate fields)))
+      (let ((levels (assq 'group-by clauses)))
+        (when levels
+          (dict-set! result "grouping" (list->python-list (map compile-group (cdr levels)))))))
+
+    ;; Both kinds of query use the same entity, filters and archive flag.
+    (define (compile-query expression)
+      (unless (query? expression)
+        (error "compile-query: expected a query" expression))
+      (let* ((clauses (query-clauses expression))
+             (fields (cdr (assq 'select clauses)))
+             (predicate (assq 'where clauses))
+             (archived (assq 'include-archived-projects clauses))
+             (result
+               (make-dict "entity" (query-kind expression)
+                          "filters" (list->python-list
+                                      (if predicate (list (compile-filter (cadr predicate))) '())))))
+        (when archived (dict-set! result "include_archived_projects" (cadr archived)))
+        (if (summary-selection? fields)
+            (compile-summary-options! result clauses fields)
+            (compile-find-options! result clauses fields))
+        result))
 
     (define allowed-shotgun-options
       '("url" "script_name" "api_key" "login" "password"
@@ -357,7 +517,7 @@
 
     ;; Normalize an alist of (symbol-or-string . value) pairs. Do not include
     ;; offending values in diagnostics: options commonly contain credentials.
-    (define (normalize-options options)
+    (define (normalize-options options allowed)
       (if (not (list? options))
           (error "Shotgun: options must be an association list")
           (let loop ((remaining options) (seen '()) (result '()))
@@ -365,7 +525,7 @@
                 (reverse result)
                 (let* ((entry (car remaining))
                        (name (if (pair? entry) (key-name (car entry)) #f)))
-                  (if (or (not name) (not (member name allowed-shotgun-options)))
+                  (if (or (not name) (not (member name allowed)))
                       (error "Shotgun: unknown or malformed option")
                       (if (member name seen)
                           (error "Shotgun: duplicate option")
@@ -463,7 +623,7 @@
             ;; before reading environment options. dotenv defaults to override=False.
             (load_dotenv ".env")
             (let* ((explicit (if (null? arguments) '()
-                               (normalize-options (car arguments))))
+                               (normalize-options (car arguments) allowed-shotgun-options)))
                  (environment (environment-options))
                  (explicit-auth?
                   (or (option-present? explicit "script_name")
@@ -491,14 +651,29 @@
                                            'server #f)))
         (and (string? server) server)))
 
+    (define (request-options request keys)
+      (let ((options (make-dict)))
+        (for-each
+          (lambda (key)
+            (when (dict-exists? request key)
+              (dict-set! options key (dict-ref request key))))
+          keys)
+        options))
+
     ;; Both reads accept the same query. find_one fixes its own limit at one.
     (define (execute-find sg query-expression one?)
       (let* ((request (compile-query query-expression))
              (kind (dict-ref request "entity"))
              (filters (dict-ref request "filters"))
-             (fields (dict-ref request "fields"))
-             (options (make-dict))
+             (fields (dict-ref/default request "fields" #f))
+             (options (request-options request
+                        '("page" "retired_only" "include_archived_projects"
+                          "additional_filter_presets")))
              (finder (method-ref sg (if one? 'find_one 'find))))
+        (unless fields
+          (error "find: use summarize for aggregate queries"))
+        (when (and one? (dict-exists? request "page"))
+          (error "find-one: page is only supported by find"))
         (when (dict-ref request "order-specified?")
           (dict-set! options "order" (dict-ref request "order")))
         (when (and (not one?) (dict-ref request "limit-specified?"))
@@ -517,24 +692,184 @@
              (record (execute-find sg query-expression #t)))
         (and (not (none? record)) (read-entity site record))))
 
-    ;; Bare references have no site. Check both targets and linked records
-    ;; before discarding their site and loaded fields at the SDK boundary.
-    (define (check-write-entity site record)
-      (unless (entity? record)
-        (error "Shotgun write: expected an entity"))
-      (when (and site (entity-site record) (not (equal? site (entity-site record))))
-        (error "Shotgun write: entity belongs to a different site")))
+    ;; The SDK expects a dictionary of entity types, each with its own
+    ;; filter list. Reject duplicates so an earlier filter cannot be lost.
+    (define (text-search sg text . clauses)
+      (define site (client-site sg))
+      (define types (make-dict))
+      (define options (make-dict))
+      (define (add-type! kind filters)
+        (let ((name (key-name kind)))
+          (unless (nonempty? name)
+            (error "text-search: expected a nonempty entity type"))
+          (when (dict-exists? types name)
+            (error "text-search: duplicate entity type" name))
+          (dict-set! types (str name) (list->python-list filters))))
+      (define (add-option! key value)
+        (when (dict-exists? options key)
+          (error "text-search: duplicate option" key))
+        (dict-set! options key value))
+      (define (project-id project)
+        (entity-id (known-target site 'Project project)))
+      (define (add-clause! clause)
+        (cond
+          ((or (symbol? clause) (string? clause)) (add-type! clause '()))
+          ((not (and (pair? clause) (list? clause)))
+           (error "text-search: expected an entity type or search clause"))
+          (else
+           (case (car clause)
+             ((where)
+              (unless (= (length clause) 3)
+                (error "text-search: where requires an entity type and predicate"))
+              (add-type! (cadr clause) (list (compile-filter (third clause)))))
+             ((projects)
+              ;; An empty project_ids list searches the entire site.
+              (when (null? (cdr clause))
+                (error "text-search: projects requires at least one Project"))
+              (add-option! "project_ids" (list->python-list (map project-id (cdr clause)))))
+             ((limit)
+              (check-clause clause)
+              (add-option! "limit" (cadr clause)))
+             (else (error "text-search: unsupported clause" (car clause)))))))
+      (unless (and (string? text) (>= (string-length text) 3))
+        (error "text-search: expected at least three characters"))
+      (for-each add-clause! clauses)
+      (when (null? (dict-keys types))
+        (error "text-search: expected at least one entity type"))
+      (let ((result (apply/kw sg.text_search (str text) types options)))
+        (map (lambda (match) (read-entity site match))
+             (vector->list (dict-ref result "matches")))))
 
-    (define (write-data site fields)
+    ;; Metadata lives outside the selected values. Names such as "groups"
+    ;; and "name" are available as aliases at every level.
+    (define (result-ref kind fields key fallback)
+      (when (> (length fallback) 1)
+        (error (string-append kind ": expected at most one default")))
+      (hash-table-ref fields (field-key key)
+        (lambda ()
+          (if (null? fallback)
+              (error (string-append "missing " kind " field") key)
+              (car fallback)))))
+
+    (define-class (<summary> data children) (object)
+      (constructor make-summary)
+      (predicate summary?)
+      (prefix "summary-")
+      (ivars (public immutable fields data)
+             (public immutable groups children))
+      (methods
+        (__call__ (key . fallback) (result-ref "summary" fields key fallback))))
+
+    (define-class (<group> label raw data children) (object)
+      (constructor make-group)
+      (predicate group?)
+      (prefix "group-")
+      (ivars (public immutable name label)
+             (public immutable value raw)
+             (public immutable fields data)
+             (public immutable groups children))
+      (methods
+        (__call__ (key . fallback) (result-ref "summary" fields key fallback))))
+
+    (define (groups result)
+      (cond ((summary? result) (summary-groups result))
+            ((group? result) (group-groups result))
+            (else (error "groups: expected a summary or group"))))
+
+    (define (read-summary site selection report)
+      (define (read-fields node)
+        (let ((data (dict-ref node "summaries"))
+              (fields (make-hash-table)))
+          (for-each
+            (lambda (item)
+              (let ((source (aggregate-field item)))
+                (when (dict-exists? data source)
+                  (hash-table-set! fields (aggregate-alias item)
+                                   (read-value site (dict-ref data source))))))
+            selection)
+          fields))
+      (define (read-groups node)
+        (map (lambda (child)
+               (make-group (dict-ref child "group_name")
+                           (read-value site (dict-ref child "group_value"))
+                           (read-fields child)
+                           (read-groups child)))
+             (vector->list (dict-ref/default node "groups" #()))))
+      (make-summary (read-fields report) (read-groups report)))
+
+    (define (summarize sg expression)
+      (let* ((request (compile-query expression))
+             (kind (dict-ref request "entity"))
+             (filters (dict-ref request "filters"))
+             (fields (dict-ref/default request "summary_fields" #f))
+             (options (request-options request '("grouping" "include_archived_projects"))))
+        (unless fields
+          (error "summarize: select requires aggregations"))
+        (read-summary (client-site sg) (cdr (assq 'select (query-clauses expression)))
+          (apply/kw sg.summarize kind filters fields options))))
+
+    ;; Bare references have no site. Check known sites before passing IDs
+    ;; or entity links across the SDK boundary.
+    (define (check-entity-site site record)
+      (unless (entity? record)
+        (error "Shotgun: expected an entity"))
+      (when (and site (entity-site record) (not (equal? site (entity-site record))))
+        (error "Shotgun: entity belongs to a different site")))
+
+    ;; Only a parameter with a known type can take a bare ID.
+    (define (known-target site kind target)
+      (let ((record (if (entity? target) target (entity kind target))))
+        (check-entity-site site record)
+        (unless (eq? (entity-type record) kind)
+          (error "Shotgun: wrong entity type, expected" kind))
+        record))
+
+    ;; Consume either a record or a type and ID, leaving the operation's
+    ;; remaining arguments intact. Never discard a loaded record's site.
+    (define (with-target site target args proc)
+      (cond
+        ((entity? target)
+         (check-entity-site site target)
+         (apply proc target args))
+        ((and (key-name target) (pair? args))
+         (apply proc (entity target (car args)) (cdr args)))
+        (else (error "Shotgun: expected an entity or an entity type and ID"))))
+
+    ;; Only a field's outermost value can request a different update mode.
+    ;; Ordinary lists of links still replace the field.
+    (define-record-type <link-change>
+      (make-link-change mode links)
+      link-change?
+      (mode change-mode)
+      (links change-links))
+
+    (define (add-links first . rest)
+      (make-link-change "add" (cons first rest)))
+
+    (define (remove-links first . rest)
+      (make-link-change "remove" (cons first rest)))
+
+    (define (write-data site fields modes)
+      (define (link record)
+        (check-entity-site site record)
+        (python-link record))
       (define (convert value)
-        (cond ((entity? value)
-               (check-write-entity site value)
-               (python-link value))
+        (cond ((entity? value) (link value))
+              ((link-change? value)
+               (error "Shotgun write: link changes must be direct update field values"))
               ((vector? value) (convert (vector->list value)))
               ((list? value) (list->python-list (map convert value)))
               ((pair? value) (error "Shotgun write: expected a proper list"))
               ((string? value) (str value))
               (else value)))
+      (define (field-value name value)
+        (if (link-change? value)
+            (begin
+              (unless modes
+                (error "Shotgun write: link changes require an update"))
+              (dict-set! modes name (change-mode value))
+              (list->python-list (map link (change-links value))))
+            (convert value)))
       (unless (list? fields)
         (error "Shotgun write: expected a field association list"))
       (let ((data (make-dict)))
@@ -548,7 +883,7 @@
                 (error "Shotgun write: cannot write an identity field" name))
               (when (dict-exists? data name)
                 (error "Shotgun write: duplicate field" name))
-              (dict-set! data name (convert (cdr entry)))))
+              (dict-set! data name (field-value name (cdr entry)))))
           fields)
         data))
 
@@ -558,43 +893,68 @@
           (error "Shotgun write: expected a nonempty entity type"))
         (str name)))
 
+    (define (create-selection options)
+      (and (pair? options)
+           (let ((clause (car options)))
+             (unless (and (null? (cdr options)) (pair? clause) (list? clause)
+                          (eq? (car clause) 'select))
+               (error "Shotgun create: expected one optional select clause"))
+             (list->python-list (map field-key (cdr clause))))))
+
     ;; A write returns the SDK's projection. Do not merge old fields, change
     ;; the input entity, or issue an implicit read on behalf of the caller.
-    (define (create! sg kind fields)
-      (let ((site (client-site sg)))
-        (read-entity site (.create sg (create-type kind) (write-data site fields)))))
-
-    (define (update! sg record fields)
-      (let ((site (client-site sg)))
-        (check-write-entity site record)
+    (define (create! sg kind fields . options)
+      (let* ((site (client-site sg))
+             (name (create-type kind))
+             (data (write-data site fields #f))
+             (selection (create-selection options)))
         (read-entity site
-          (.update sg (symbol->string (entity-type record)) (entity-id record)
-                   (write-data site fields)))))
+          (if selection
+              (call/kw sg.create name data (return_fields selection))
+              (.create sg name data)))))
 
-    (define (delete! sg record)
-      (check-write-entity (client-site sg) record)
-      (.delete sg (symbol->string (entity-type record)) (entity-id record)))
+    (define (update! sg target . args)
+      (let ((site (client-site sg)))
+        (with-target site target args
+          (lambda (record fields)
+            (let* ((kind (symbol->string (entity-type record)))
+                   (id (entity-id record))
+                   (modes (make-dict))
+                   (data (write-data site fields modes)))
+              (read-entity site
+                (if (null? (dict-keys modes))
+                    (.update sg kind id data)
+                    (call/kw sg.update kind id data (multi_entity_update_modes modes)))))))))
 
-    (define (revive! sg record)
-      (check-write-entity (client-site sg) record)
-      (.revive sg (symbol->string (entity-type record)) (entity-id record)))
+    (define (delete! sg target . args)
+      (with-target (client-site sg) target args
+        (lambda (record)
+          (.delete sg (symbol->string (entity-type record)) (entity-id record)))))
+
+    (define (revive! sg target . args)
+      (with-target (client-site sg) target args
+        (lambda (record)
+          (.revive sg (symbol->string (entity-type record)) (entity-id record)))))
 
     ;; Keep the original entities until batch! knows which site to check.
     (define-record-type <write-request>
-      (make-request operation target fields)
+      (make-request operation target fields selection)
       write-request?
       (operation request-operation)
       (target request-target)
-      (fields request-fields))
+      (fields request-fields)
+      (selection request-selection))
 
-    (define (create-request kind fields)
-      (make-request 'create kind fields))
+    (define (create-request kind fields . options)
+      (make-request 'create kind fields (create-selection options)))
 
-    (define (update-request record fields)
-      (make-request 'update record fields))
+    (define (update-request target . args)
+      (with-target #f target args
+        (lambda (record fields) (make-request 'update record fields #f))))
 
-    (define (delete-request record)
-      (make-request 'delete record '()))
+    (define (delete-request target . args)
+      (with-target #f target args
+        (lambda (record) (make-request 'delete record '() #f))))
 
     (define (compile-request site request)
       (unless (write-request? request)
@@ -605,11 +965,19 @@
         (if (eq? op 'create)
             (dict-set! result "entity_type" (create-type target))
             (begin
-              (check-write-entity site target)
+              (check-entity-site site target)
               (dict-set! result "entity_type" (symbol->string (entity-type target)))
               (dict-set! result "entity_id" (entity-id target))))
-        (unless (eq? op 'delete)
-          (dict-set! result "data" (write-data site (request-fields request))))
+        (case op
+          ((create)
+           (dict-set! result "data" (write-data site (request-fields request) #f))
+           (when (request-selection request)
+             (dict-set! result "return_fields" (request-selection request))))
+          ((update)
+           (let ((modes (make-dict)))
+             (dict-set! result "data" (write-data site (request-fields request) modes))
+             (unless (null? (dict-keys modes))
+               (dict-set! result "multi_entity_update_modes" modes)))))
         result))
 
     (define (batch! sg requests)
@@ -628,4 +996,4 @@
                        (read-entity site result)))
                  requests results))))
   )
-)
+  (include "shotgun-schema.scm" "shotgun-files.scm" "shotgun-activity.scm"))

@@ -1,6 +1,7 @@
 """Offline tests for Scheme's environment-based ShotGrid connector."""
 
 import datetime
+import io
 import json
 import os
 import tempfile
@@ -595,6 +596,32 @@ def test_find_one_preserves_order_links_and_returns_false_for_no_match():
     ]
 
 
+def test_typed_ids_for_writes_and_batch_requests():
+    """Use explicit type and ID without fetching the target or changing the payload."""
+    client = Mock()
+    task = {"type": "Task", "id": 7, "content": "Review"}
+    client.update.return_value = task
+    client.batch.return_value = [task, True]
+    ocotillo.Session({"__name__": "__main__", "sg": client}).run("""
+        (import (scheme base) (prefix (ocotillo shotgun) sg:))
+        (define changes '((content . "Review")))
+        (sg:update! sg 'Task 7 changes)
+        (sg:delete! sg "Note" 8)
+        (sg:revive! sg 'Note 8)
+        (sg:batch! sg (list (sg:update-request "Task" 7 changes)
+                            (sg:delete-request 'Note 8)))
+        """)
+    assert client.method_calls == [
+        call.update("Task", 7, {"content": "Review"}),
+        call.delete("Note", 8), call.revive("Note", 8),
+        call.batch([
+            {"request_type": "update", "entity_type": "Task", "entity_id": 7,
+             "data": {"content": "Review"}},
+            {"request_type": "delete", "entity_type": "Note", "entity_id": 8},
+        ]),
+    ]
+
+
 def test_writes_convert_links_and_preserve_server_snapshots():
     """Only explicit changes go out, and only returned fields come back."""
     client = Mock()
@@ -705,6 +732,9 @@ def test_batch_checks_all_requests_before_submitting():
         ("(delete-request foreign)", "different site"),
         ("(update-request foreign '())", "different site"),
         ("(create-request 'Note (list (cons 'note_links (list foreign))))", "different site"),
+        ("(create-request 'Task '() (limit 1))", "select clause"),
+        ("(create-request 'Task `((task_assignees . ,(add-links foreign))))", "require an update"),
+        ("(update-request (entity 'Task 4) `((links . ,(remove-links foreign))))", "different site"),
     ]:
         assert_validation_error(
             lambda: session.run(f"(batch! sg (list first {last}))"), message
@@ -746,6 +776,12 @@ def test_write_validation_precedes_client_calls():
         ("(create! sg local '())", "entity type"),
         ("(create! sg 'Task #f)", "association list"),
         ("(create! sg 'Task '(content))", "field pair"),
+        ("(create! sg 'Task '() (select 'id) (select 'content))", "select clause"),
+        ("(create! sg 'Task '() (select 42))", "field name"),
+        ("(create! sg 'Task `((links . ,(add-links local))))", "require an update"),
+        ("(update! sg local `((links . ,(add-links local foreign))))", "different site"),
+        ("(update! sg local `((links . ,(remove-links 7))))", "expected an entity"),
+        ("(update! sg local `((links . ,(list (add-links local)))))", "direct update"),
         ("(update! sg local '((id . 9)))", "identity field"),
         ("(update! sg local '((type . \"Asset\")))", "identity field"),
         ("(update! sg local '((content . 1) (\"content\" . 2)))", "duplicate field"),
@@ -776,8 +812,9 @@ def test_failed_update_propagates_without_retry_or_refresh():
     assert client.method_calls == [call.update("Task", 7, {"content": "Prep"})]
 
 
-def test_sdk_write_and_explicit_refresh_offline():
-    """Exercise the SDK through HTTP serialization with a scripted server."""
+@contextmanager
+def scripted_sdk(responses):
+    """Capture serialized RPC parameters while returning ordered offline responses."""
     from shotgun_api3.shotgun import ServerCapabilities
 
     client = shotgun_api3.Shotgun(
@@ -786,15 +823,7 @@ def test_sdk_write_and_explicit_refresh_offline():
     client._server_caps = ServerCapabilities(
         client.config.server, {"version": [7, 4, 0], "api_max_entities_per_page": 500}
     )
-    ref = {"type": "Task", "id": 7}
-    replies = iter([
-        ("create", ref),
-        ("read", {"entities": [dict(ref, sg_status_list="ip")]}),
-        ("update", [dict(ref, sg_status_list="fin")]),
-        ("read", {"entities": []}),
-        ("delete", True),
-        ("revive", False),
-    ])
+    replies = iter(responses)
     requests = []
 
     def fake_http(verb, path, body, headers):
@@ -804,10 +833,26 @@ def test_sdk_write_and_explicit_refresh_offline():
         requests.append(payload["params"][-1])
         return (200, "OK"), {"content-type": "application/json"}, json.dumps({"results": result})
 
-    env = {"__name__": "__main__", "sg": client}
     with patch.object(client, "_make_call", side_effect=fake_http), patch.object(
         client, "_get_connection", side_effect=AssertionError("live transport forbidden")
     ):
+        yield client, requests
+    assert next(replies, None) is None, "missing SDK request"
+
+
+def test_sdk_write_and_explicit_refresh_offline():
+    """Exercise the SDK through HTTP serialization with a scripted server."""
+    ref = {"type": "Task", "id": 7}
+    replies = [
+        ("create", ref),
+        ("read", {"entities": [dict(ref, sg_status_list="ip")]}),
+        ("update", [dict(ref, sg_status_list="fin")]),
+        ("read", {"entities": []}),
+        ("delete", True),
+        ("revive", False),
+    ]
+    with scripted_sdk(replies) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
         ocotillo.Session(env).run("""
             (import (scheme base) (ocotillo shotgun))
             (define created (create! sg "Task" '((sg_status_list . "ip"))))
@@ -834,6 +879,860 @@ def test_sdk_write_and_explicit_refresh_offline():
     assert single["filters"] == refresh["filters"]
     assert update == dict(ref, fields=[{"field_name": "sg_status_list", "value": "fin"}])
     assert delete == revive == ref
+
+
+def test_read_options_forward_only_supplied_keywords():
+    """A false flag is different from an omitted flag for both read methods."""
+    client = Mock()
+    client.find.return_value = []
+    client.find_one.return_value = None
+    ocotillo.Session({"__name__": "__main__", "sg": client}).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define (versions archived?)
+          (query 'Version (select 'code) (limit 0)
+                 (retired-only #f) (include-archived-projects archived?)
+                 (preset "LATEST" '((latest_by . "ENTITIES_CREATED_AT")))))
+        (find sg (versions #t))
+        (find-one sg (versions #f))
+        (find sg (query 'Task (page 3) (select 'id) (limit 10)))
+        """)
+    presets = [{"preset_name": "LATEST", "latest_by": "ENTITIES_CREATED_AT"}]
+    assert client.method_calls == [
+        call.find("Version", [], ["code"], limit=0, retired_only=False,
+                  include_archived_projects=True, additional_filter_presets=presets),
+        call.find_one("Version", [], ["code"], retired_only=False,
+                      include_archived_projects=False, additional_filter_presets=presets),
+        call.find("Task", [], ["id"], page=3, limit=10),
+    ]
+
+
+def test_invalid_read_options_make_no_requests():
+    """Reject ambiguous or malformed clauses before the SDK can issue a read."""
+    client = Mock()
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("(import (scheme base) (ocotillo shotgun))")
+    for clauses, message in [
+        ("(page 1)", "positive limit"),
+        ("(limit 0) (page 2)", "positive limit"),
+        ("(limit 1.0) (page 2)", "exact integer"),
+        ("(limit 20) (page 0)", "positive exact integer"),
+        ("(limit 20) (page 1.0)", "positive exact integer"),
+        ("(limit 20) (page 1) (page 2)", "duplicate"),
+        ("(retired-only #f) (retired-only #t)", "duplicate"),
+        ("(include-archived-projects #f) (include-archived-projects #f)", "duplicate"),
+        ("(retired-only 0)", "boolean"),
+        ("(include-archived-projects 'yes)", "boolean"),
+        ('''(preset "" '())''', "preset"),
+        ('''(preset "LATEST" #f)''', "association list"),
+        ('''(preset "LATEST" '(latest_by))''', "parameter"),
+        ('''(preset "LATEST" '((preset_name . "other")))''', "reserved"),
+        ('''(preset "LATEST" '((key . 1) ("key" . 2)))''', "duplicate"),
+    ]:
+        expression = f"(find sg (query 'Task (select 'id) {clauses}))"
+        assert_validation_error(lambda: session.run(expression), message)
+    assert_validation_error(
+        lambda: session.run("(find-one sg (query 'Task (select 'id) (page 2) (limit 10)))"),
+        "find-one: page",
+    )
+    assert client.method_calls == []
+
+
+def test_sdk_paged_read_with_presets():
+    """A paged read requests only the selected page, including for an empty result."""
+    with scripted_sdk([("read", {"entities": []})]) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define versions
+              (sg:query 'Version (sg:select 'code)
+                (sg:where (= project (sg:entity 'Project 42)))
+                (sg:order (sg:desc 'id)) (sg:limit 20) (sg:page 2)
+                (sg:retired-only #t) (sg:include-archived-projects #f)
+                (sg:preset "LATEST" '((latest_by . "ENTITIES_CREATED_AT")))))
+            (define empty (null? (sg:find sg versions)))
+            """)
+    assert env["empty"] is True
+    request, = requests
+    assert request["paging"] == {"current_page": 2, "entities_per_page": 20}
+    assert request["return_only"] == "retired"
+    assert request["include_archived_projects"] is False
+    assert request["sorts"] == [{"field_name": "id", "direction": "desc"}]
+    assert request["filters"]["conditions"][0]["values"] == [{"type": "Project", "id": 42}]
+    assert request["additional_filter_presets"] == [
+        {"preset_name": "LATEST", "latest_by": "ENTITIES_CREATED_AT"}
+    ]
+
+
+def test_sdk_text_search_with_reusable_clauses():
+    """Keep filters scoped to each type and return callable matches in SDK order."""
+    matches = [
+        {"type": "Task", "id": 12, "name": "FX", "project_id": 42,
+         "links": ["Shot", "bunny_010"], "status": "ip", "image": None},
+        {"type": "Asset", "id": 3, "name": "Bunny", "project_id": 43,
+         "links": ["", ""], "status": "fin"},
+    ]
+    response = {"terms": ["bunny"], "matches": matches}
+    with scripted_sdk([("query_display_name_cache", [response])]) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define (active kind status)
+              (sg:where kind
+                (and (= sg_status_list status)
+                     (or (contains content "FX") (= entity (sg:entity 'Shot 7))))))
+            (define characters (sg:where 'Asset (= sg_asset_type "Character")))
+            (define scope (sg:projects 42 (sg:entity 'Project 43)))
+            (define clauses (list 'Shot (active 'Task "ip") characters scope (sg:limit 10)))
+            (define results (apply sg:text-search sg "bunny" clauses))
+            (define task (car results))
+            (define valid
+              (and (list? results) (sg:entity? task)
+                   (equal? (map sg:entity-type results) '(Task Asset))
+                   (equal? (map sg:entity-display-name results) '("FX" "Bunny"))
+                   (equal? (sg:entity-site task) "example.invalid")
+                   (equal? (task 'links) '("Shot" "bunny_010"))
+                   (equal? (task 'status) "ip")
+                   (eq? (task 'sg_status_list 'missing) 'missing)))
+            (define exported (sg:entity->dict task))
+            """)
+    assert env["valid"] is True
+    assert env["exported"] == matches[0]
+    assert requests == [{
+        "text": "bunny",
+        "entity_types": {
+            "Shot": {"logical_operator": "and", "conditions": []},
+            "Task": {"logical_operator": "and", "conditions": [
+                {"logical_operator": "and", "conditions": [
+                    {"path": "sg_status_list", "relation": "is", "values": ["ip"]},
+                    {"logical_operator": "or", "conditions": [
+                        {"path": "content", "relation": "contains", "values": ["FX"]},
+                        {"path": "entity", "relation": "is", "values": [{"type": "Shot", "id": 7}]},
+                    ]},
+                ]},
+            ]},
+            "Asset": {"logical_operator": "and", "conditions": [
+                {"path": "sg_asset_type", "relation": "is", "values": ["Character"]},
+            ]},
+        },
+        "project_ids": [42, 43],
+        "max_results": 10,
+    }]
+
+
+def test_sdk_note_thread_and_activity():
+    """Request per-type fields and preserve thread and update order without extra reads."""
+    author = {"type": "HumanUser", "id": 38, "name": "Jane"}
+    thread = [
+        {"type": "Note", "id": 123, "subject": "Review", "user": author},
+        {"type": "Attachment", "id": 456, "image": "preview.jpg"},
+        {"type": "Reply", "id": 9, "content": "Approved"},
+    ]
+    meta = {"type": "new_entity", "entity_id": 7}
+    stream = {
+        "entity_type": "Project", "entity_id": 42,
+        "earliest_update_id": 50, "latest_update_id": 79,
+        "updates": [
+            {"id": 79, "update_type": "create", "created_by": author, "read": False,
+             "primary_entity": {"type": "Version", "id": 7, "sg_status_list": "rev"},
+             "meta": meta},
+            {"id": 50, "update_type": "update"},
+        ],
+    }
+    replies = [("note_thread_contents", thread), ("activity_stream", [stream])]
+    with scripted_sdk(replies) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define thread
+              (sg:note-thread sg 123
+                (sg:fields 'Note 'subject 'user)
+                (sg:fields 'Reply 'content)
+                (sg:fields "Attachment" "image")))
+            (define stream
+              (sg:activity-stream sg 'Project 42
+                (sg:fields 'Version 'sg_status_list) (sg:fields 'Shot 'sg_sequence)
+                (sg:min-id 50) (sg:max-id 79) (sg:limit 20)))
+            (define updates (stream 'updates))
+            (define event (car updates))
+            (define version (event 'primary_entity))
+            (define metadata (event 'meta))
+            (define valid
+              (and (equal? (map sg:entity-type thread) '(Note Attachment Reply))
+                   (equal? ((car thread) 'subject) "Review")
+                   (equal? (sg:entity-site (cadr thread)) "example.invalid")
+                   (sg:activity-stream? stream) (not (sg:entity? stream))
+                   (= (stream 'earliest_update_id) 50) (= (stream 'latest_update_id) 79)
+                   (equal? (map (lambda (item) (item 'id)) updates) '(79 50))
+                   (sg:activity-update? event) (not (sg:entity? event))
+                   (eq? (event 'read #t) #f) (equal? (event "update_type") "create")
+                   (eq? ((cadr updates) 'read 'unknown) 'unknown)
+                   (sg:entity=? (event 'created_by) ((car thread) 'user))
+                   (equal? (version 'sg_status_list) "rev")
+                   (equal? (sg:entity-site version) "example.invalid")))
+            """)
+    assert env["valid"] is True
+    assert env["metadata"] == meta
+    assert requests == [
+        {"note_id": 123, "entity_fields": {
+            "Note": ["subject", "user"], "Reply": ["content"], "Attachment": ["image"]}},
+        {"type": "Project", "id": 42, "min_id": 50, "max_id": 79, "limit": 20,
+         "entity_fields": {"Version": ["sg_status_list"], "Shot": ["sg_sequence"]}},
+    ]
+
+
+def test_thread_and_activity_default_arguments():
+    """Direct IDs and records use the same call and preserve SDK defaults."""
+    client = Mock()
+    client.note_thread_read.return_value = []
+    client.activity_stream_read.return_value = {"updates": []}
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.run("""
+        (import (scheme base) (prefix (ocotillo shotgun) sg:))
+        (define thread (sg:note-thread sg 123))
+        (define other (sg:note-thread sg (sg:entity 'Note 123)))
+        (define stream (sg:activity-stream sg (sg:entity 'Project 42)))
+        (define valid (and (null? thread) (null? other) (null? (stream 'updates))))
+        """)
+    assert env["valid"] is True
+    assert_validation_error(lambda: session.run("(stream 'missing)"), "missing activity stream")
+    assert client.method_calls == [
+        call.note_thread_read(123), call.note_thread_read(123),
+        call.activity_stream_read("Project", 42),
+    ]
+
+
+def test_invalid_targets_and_activity_options_make_no_requests():
+    """Reject invalid identities and contradictory option shapes before calling the SDK."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    other.find_one.return_value = {"type": "Note", "id": 123}
+    session = ocotillo.Session({"__name__": "__main__", "sg": client, "other": other})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define foreign (find-one other (query 'Note (select 'id))))
+        """)
+    for expression, message in [
+        ("(note-thread sg foreign)", "different site"),
+        ("(activity-stream sg foreign)", "different site"),
+        ("(note-thread sg (entity 'Task 123))", "Note"),
+        ("(note-thread sg #t)", "positive exact integer"),
+        ("(note-thread sg 0)", "positive exact integer"),
+        ("(download sg -1)", "positive exact integer"),
+        ("(schema sg 42.0)", "positive exact integer"),
+        ('''(text-search sg "fox" 'Shot (projects 0))''', "positive exact integer"),
+        ("(delete! sg 'Task -1)", "positive exact integer"),
+        ("(delete-request 'Task 0)", "positive exact integer"),
+        ("(activity-stream sg 42)", "expected an entity"),
+        ("(activity-stream sg 'Project 0)", "positive exact integer"),
+        ("(note-thread sg 7 (limit 1))", "fields clause"),
+        ("(note-thread sg 7 (fields 'Note))", "at least one field"),
+        ('''(note-thread sg 7 (fields 'Note ""))''', "nonempty"),
+        ('''(note-thread sg 7 (fields 'Note 'user) (fields "Note" 'subject))''', "duplicate"),
+        ("(activity-stream sg 'Shot 7 (min-id -1))", "nonnegative"),
+        ("(activity-stream sg 'Shot 7 (max-id 1.5))", "nonnegative"),
+        ("(activity-stream sg 'Shot 7 (limit 1) (limit 2))", "duplicate"),
+        ("(activity-stream sg 'Shot 7 (select 'code))", "unsupported clause"),
+    ]:
+        assert_validation_error(lambda: session.run(expression), message)
+    assert client.method_calls == []
+
+
+def test_text_search_defaults_and_empty_matches():
+    """Search accepts ordinary type names and passes only supplied SDK options."""
+    client = Mock()
+    client.text_search.return_value = {"matches": [], "terms": ["fox"]}
+    env = {"__name__": "__main__", "sg": client}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define empty (null? (text-search sg "fox" 'Task "Shot")))
+        (define scope (projects (entity 'Project 42)))
+        (text-search sg "fox" scope 'Shot)
+        (text-search sg "fox" (limit 5) (where "Task" (= sg_status_list "ip")))
+        """)
+    assert env["empty"] is True
+    assert client.method_calls == [
+        call.text_search("fox", {"Task": [], "Shot": []}),
+        call.text_search("fox", {"Shot": []}, project_ids=[42]),
+        call.text_search("fox", {"Task": [["sg_status_list", "is", "ip"]]}, limit=5),
+    ]
+
+
+def test_invalid_text_search_never_broadens_scope():
+    """An invalid scope or duplicate type must fail before the client is called."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    other.find_one.return_value = {"type": "Project", "id": 3}
+    session = ocotillo.Session({"__name__": "__main__", "sg": client, "other": other})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define foreign (find-one other (query 'Project (select 'id))))
+        (define local (entity 'Project 42))
+        (define filtered (where 'Task (= sg_status_list "ip")))
+        (define empty-predicate '())
+        """)
+    for arguments, message in [
+        ('''"ab" 'Shot''', "three characters"),
+        ('''"fox" (limit 20)''', "at least one entity type"),
+        ('''"fox" ""''', "nonempty entity type"),
+        ('''"fox" 'Shot "Shot"''', "duplicate entity type"),
+        ('''"fox" filtered 'Task''', "duplicate entity type"),
+        ('''"fox" filtered filtered''', "duplicate entity type"),
+        ('''"fox" (where (= code "fox"))''', "where requires an entity type"),
+        ('''"fox" (where 'Task empty-predicate)''', "expected a filter expression"),
+        ('''"fox" (where 'Task '())''', "filter expression"),
+        ('''"fox" 'Task (projects)''', "at least one Project"),
+        ('''"fox" 'Task (projects (entity 'Task 42))''', "Project"),
+        ('''"fox" 'Task (projects local foreign)''', "different site"),
+        ('''"fox" 'Task (projects local) (projects local)''', "duplicate option"),
+        ('''"fox" 'Task (limit -1)''', "nonnegative"),
+        ('''"fox" 'Task (limit 2) (limit 3)''', "duplicate option"),
+        ('''"fox" 'Task (select 'content)''', "unsupported clause"),
+    ]:
+        assert_validation_error(lambda: session.run(f"(text-search sg {arguments})"), message)
+    assert_validation_error(
+        lambda: session.run("(find sg (query 'Task filtered (select 'id)))"), "text-search"
+    )
+    assert client.method_calls == []
+
+
+def test_sdk_summary_totals_and_nested_groups():
+    """Send one summary request and decode each level using the same aliases."""
+    result = {
+        "summaries": {"id": 5, "due_date": "2027-02-14"},
+        "groups": [{
+            "group_name": "Desert Bloom",
+            "group_value": {"type": "Project", "id": 42, "name": "Desert Bloom"},
+            "summaries": {"id": 5, "due_date": "2027-02-14"},
+            "groups": [
+                {"group_name": "In Progress", "group_value": "ip",
+                 "summaries": {"id": 3, "due_date": "2027-02-14"}},
+                {"group_name": "Pending", "group_value": "pnd",
+                 "summaries": {"id": 2, "due_date": None}},
+            ],
+        }],
+    }
+    with scripted_sdk([("summarize", result)]) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        session = ocotillo.Session(env)
+        session.run("""
+            (import (scheme base) (only (ocotillo python) none?) (prefix (ocotillo shotgun) sg:))
+            (define report
+              (sg:summarize sg
+                (sg:query 'Task
+                  (sg:where (= project (sg:entity 'Project 42)))
+                  (sg:select (sg:count 'id 'task-count) (sg:latest 'due_date))
+                  (sg:group-by 'project (sg:desc 'sg_status_list))
+                  (sg:include-archived-projects #f))))
+            (define project (car (sg:groups report)))
+            (define link (sg:group-value project))
+            (define statuses (sg:groups project))
+            (define valid
+              (and (sg:summary? report) (not (sg:group? report))
+                   (not (sg:entity? report)) (procedure? report)
+                   (= (report 'task-count) 5) (eq? (report 'id 'missing) 'missing)
+                   (equal? (report 'due_date) "2027-02-14")
+                   (sg:group? project) (not (sg:summary? project))
+                   (equal? (sg:group-name project) "Desert Bloom")
+                   (sg:entity? link) (= (sg:entity-id link) 42)
+                   (equal? (link 'name) "Desert Bloom")
+                   (equal? (sg:entity-site link) "example.invalid")
+                   (= (project "task-count") 5)
+                   (equal? (map sg:group-value statuses) '("ip" "pnd"))
+                   (equal? (map sg:group-name statuses) '("In Progress" "Pending"))
+                   (equal? (map (lambda (s) (s 'task-count)) statuses) '(3 2))
+                   (none? ((cadr statuses) 'due_date 'missing))
+                   (null? (sg:groups (car statuses)))))
+            """)
+        assert env["valid"] is True
+        assert_validation_error(lambda: session.run("(report 'unknown)"), "missing summary field")
+    assert requests == [{
+        "type": "Task",
+        "filters": {"logical_operator": "and", "conditions": [
+            {"path": "project", "relation": "is", "values": [{"type": "Project", "id": 42}]}
+        ]},
+        "summaries": [{"field": "id", "type": "count"}, {"field": "due_date", "type": "latest"}],
+        "grouping": [
+            {"field": "project", "type": "exact", "direction": "asc"},
+            {"field": "sg_status_list", "type": "exact", "direction": "desc"},
+        ],
+        "include_archived_projects": False,
+    }]
+
+
+def test_summary_without_grouping_and_aliases_matching_metadata():
+    """Keep default calls minimal and leave metadata names available as aliases."""
+    client = Mock()
+    client.summarize.side_effect = [
+        {"summaries": {"id": 0}, "groups": []},
+        {"summaries": {"id": 1, "duration": 10}, "groups": [{
+            "group_name": "March", "group_value": "2026-03",
+            "summaries": {"id": 1, "duration": 10},
+        }]},
+    ]
+    env = {"__name__": "__main__", "sg": client}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define empty (summarize sg (query 'Task (select (count 'id)))))
+        (define report
+          (summarize sg (query 'Task
+                          (group-by (group 'created_at 'month))
+                          (select (count 'id "groups") (sum "duration" 'name)))))
+        (define march (car (groups report)))
+        (define valid
+          (and (= (empty 'id) 0) (null? (groups empty))
+               (= (report 'groups) 1) (= (march 'groups) 1)
+               (= (march 'name) 10) (equal? (group-name march) "March")))
+        """)
+    assert env["valid"] is True
+    assert client.method_calls == [
+        call.summarize("Task", [], [{"field": "id", "type": "count"}]),
+        call.summarize("Task", [], [{"field": "id", "type": "count"},
+                                    {"field": "duration", "type": "sum"}],
+                       grouping=[{"field": "created_at", "type": "month", "direction": "asc"}]),
+    ]
+
+
+def test_invalid_summaries_never_call_the_client():
+    """Reject duplicate fields, alias collisions and incompatible query clauses."""
+    client = Mock()
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define selection (select (count 'id)))
+        """)
+    for clauses, message in [
+        ("(select)", "requires aggregations"),
+        ("(select 'id)", "requires aggregations"),
+        ("(select 'id (sum 'duration))", "only aggregations"),
+        ("(select (sum 'duration) 'id)", "only aggregations"),
+        ("""(select (sum 'duration) (average "duration" 'avg))""", "one aggregation per field"),
+        ("""(select (count 'id "duration") (sum 'duration))""", "duplicate result name"),
+        ("(select (count 'id 'a 'b))", "at most one alias"),
+        ("""(select (count 'id ""))""", "nonempty name"),
+        ("selection (group-by)", "at least one field"),
+        ("selection (group-by 'project) (group-by 'step)", "duplicate"),
+        ("selection (group-by (group 'updated_at 'month 'down))", "asc or desc"),
+        ("selection (limit 20) (page 2)", "unsupported query clause"),
+        ("selection (order (asc 'id))", "unsupported query clause"),
+        ("selection (retired-only #t)", "unsupported query clause"),
+        ("""selection (preset "LATEST" '())""", "unsupported query clause"),
+    ]:
+        expression = f"(summarize sg (query 'Task {clauses}))"
+        assert_validation_error(lambda: session.run(expression), message)
+    for finder in ("find", "find-one"):
+        expression = f"({finder} sg (query 'Task selection))"
+        assert_validation_error(lambda: session.run(expression), "use summarize")
+    assert_validation_error(
+        lambda: session.run("(find sg (query 'Task (select 'id) (group-by 'project)))"),
+        "group-by requires aggregations",
+    )
+    assert client.method_calls == []
+
+
+def test_project_ids_for_schema_reads_and_field_visibility():
+    """Expand numeric Project scopes for every project-aware schema call."""
+    client = Mock()
+    client.schema_read.return_value = {}
+    client.schema_entity_read.return_value = {}
+    client.schema_field_read.return_value = {"sg_notes": {}}
+    ocotillo.Session({"__name__": "__main__", "sg": client}).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (schema sg 42)
+        (schema-entities sg 42)
+        (schema-fields sg 'Task 42)
+        (define notes (schema-field sg 'Task 'sg_notes 42))
+        (update-field! sg notes '((visible . #t)) 42)
+        """)
+    project = {"type": "Project", "id": 42}
+    assert client.method_calls == [
+        call.schema_read(project_entity=project),
+        call.schema_entity_read(project_entity=project),
+        call.schema_field_read("Task", project_entity=project),
+        call.schema_field_read("Task", "sg_notes", project_entity=project),
+        call.schema_field_update("Task", "sg_notes", {"visible": True}, project_entity=project),
+    ]
+
+
+def test_schema_discovery_and_local_lookups():
+    """Read all four projections and inspect nested properties without extra requests."""
+    project = {"type": "Project", "id": 42}
+    entities = {"Task": {"name": {"value": "Task"}, "visible": {"value": False}}}
+    fields = {"sg_status_list": {
+        "name": {"value": "Status", "editable": True},
+        "data_type": {"value": "status_list", "editable": False},
+        "editable": {"value": True, "editable": False},
+        "mandatory": {"value": False, "editable": True},
+        "properties": {
+            "valid_values": {"value": ["ip", "fin"], "editable": True},
+            "display_values": {"value": {"ip": "In Progress", "fin": "Final"}, "editable": False},
+            "default_value": {"value": None, "editable": True},
+        },
+    }}
+    replies = [
+        ("schema_entity_read", entities), ("schema_field_read", fields),
+        ("schema_field_read", fields), ("schema_read", {"Task": fields}),
+    ]
+    with scripted_sdk(replies) as (client, requests):
+        env = {"__name__": "__main__", "sg": client, "record": dict(project, name="Show")}
+        session = ocotillo.Session(env)
+        session.run("""
+            (import (scheme base) (only (ocotillo python) none?) (prefix (ocotillo shotgun) sg:))
+            (define project (sg:dict->entity record))
+            (define entities (sg:schema-entities sg project))
+            (define fields (sg:schema-fields sg 'Task project))
+            (define status (sg:schema-field sg "Task" "sg_status_list" project))
+            (define schema (sg:schema sg project))
+            (define task-fields (schema 'Task))
+            (define (valid-field? field)
+              (and (sg:field? field) (procedure? field) (not (sg:entity? field))
+                   (eq? (sg:field-name field) 'sg_status_list)
+                   (eq? (sg:field-entity-type field) 'Task)
+                   (equal? (sg:field-site field) "example.invalid")
+                   (equal? (field "name") "Status")
+                   (eq? (field 'data_type) 'status_list)
+                   (field 'editable) (not (field 'mandatory #t))
+                   (sg:field-property-editable? field 'name)
+                   (sg:field-property-editable? field "valid_values")
+                   (not (sg:field-property-editable? field 'editable))
+                   (not (sg:field-property-editable? field 'data_type))
+                   (eq? (field 'description 'missing) 'missing)
+                   (none? (field 'default_value 'missing))
+                   (equal? (field 'valid_values) '("ip" "fin"))
+                   (equal? (cdr (assoc "ip" (field 'display_values))) "In Progress")))
+            (define valid
+              (and (equal? entities '((Task (name . "Task") (visible . #f))))
+                   (equal? (map sg:field-name fields) '(sg_status_list))
+                   (valid-field? (car fields)) (valid-field? status)
+                   (valid-field? (task-fields "sg_status_list"))
+                   (equal? (((schema "Task") 'sg_status_list) 'valid_values) '("ip" "fin"))))
+            """)
+        assert env["valid"] is True
+        assert_validation_error(lambda: session.run("(status 'absent)"), "missing property")
+    assert requests == [
+        {"project": project}, {"type": "Task", "project": project},
+        {"type": "Task", "field_name": "sg_status_list", "project": project},
+        {"project": project},
+    ]
+
+
+def test_global_schema_and_empty_results():
+    """Omitting a project keeps the SDK defaults, including on empty sites."""
+    client = Mock()
+    client.schema_entity_read.return_value = {}
+    client.schema_field_read.return_value = {}
+    client.schema_read.return_value = {}
+    env = {"__name__": "__main__", "sg": client}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define valid
+          (and (null? (schema-entities sg)) (null? (schema-fields sg "Task"))
+               (not (schema-field sg 'Task 'missing)) (procedure? (schema sg))))
+        """)
+    assert env["valid"] is True
+    assert client.method_calls == [
+        call.schema_entity_read(), call.schema_field_read("Task"),
+        call.schema_field_read("Task", "missing"), call.schema_read(),
+    ]
+
+
+def test_schema_writes_use_generated_field_identity():
+    """Use the server-assigned name for edits without refreshing or mutating the field."""
+    replies = [
+        ("schema_field_create", "sg_review_1"), ("schema_field_update", True),
+        ("schema_field_update", True), ("schema_field_delete", False),
+    ]
+    with scripted_sdk(replies) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define field
+              (sg:create-field! sg 'Task 'list "Review" '((valid_values . ("A" "B")))))
+            (define renamed (sg:update-field! sg field '((name . "Review Stage"))))
+            (define hidden (sg:update-field! sg field '((visible . #f)) (sg:entity 'Project 42)))
+            (define deleted (sg:delete-field! sg field))
+            (define valid
+              (and renamed hidden (eq? deleted #f)
+                   (sg:field? field) (eq? (sg:field-name field) 'sg_review_1)
+                   (eq? (sg:field-entity-type field) 'Task)
+                   (equal? (sg:field-site field) "example.invalid")
+                   (equal? (field 'name) "Review") (eq? (field 'data_type) 'list)
+                   (eq? (field 'default_value 'unknown) 'unknown)))
+            """)
+    assert env["valid"] is True
+    target = {"type": "Task", "field_name": "sg_review_1"}
+    assert requests == [
+        {"type": "Task", "data_type": "list", "properties": [
+            {"property_name": "name", "value": "Review"},
+            {"property_name": "valid_values", "value": ["A", "B"]},
+        ]},
+        dict(target, properties=[{"property_name": "name", "value": "Review Stage"}]),
+        dict(target, properties=[{"property_name": "visible", "value": False}],
+             project={"type": "Project", "id": 42}),
+        target,
+    ]
+
+
+def test_invalid_schema_arguments_make_no_requests():
+    """Check project type, explicit visibility scope and site identity before sending."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    client.schema_field_read.return_value = {"sg_notes": {"name": {"value": "Notes"}}}
+    other.schema_field_create.return_value = "sg_notes"
+    other.find_one.return_value = {"type": "Project", "id": 42}
+    session = ocotillo.Session({"__name__": "__main__", "sg": client, "other": other})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define project (entity 'Project 42))
+        (define local (schema-field sg 'Task 'sg_notes project))
+        (define foreign (create-field! other "Task" "text" "Notes"))
+        (define elsewhere (find-one other (query 'Project (select 'id))))
+        """)
+    other.schema_field_create.assert_called_once_with("Task", "text", "Notes")
+    client.reset_mock()
+    for expression, message in [
+        ("(schema sg (entity 'Task 42))", "Project"),
+        ("(schema-entities sg project project)", "Project"),
+        ("(schema-fields sg 'Task elsewhere)", "different site"),
+        ('(schema-field sg "Task" "")', "nonempty"),
+        ("(update-field! sg local '((visible . #t)))", "explicit Project"),
+        ("(update-field! sg local '((visible . 1)) project)", "boolean"),
+        ("(update-field! sg local '((visible . #f)) elsewhere)", "different site"),
+        ("(update-field! sg local '((name . 1) (name . 2)))", "duplicate"),
+        ("(update-field! sg foreign '((visible . #t)) project)", "different site"),
+        ("(delete-field! sg foreign)", "different site"),
+        ("(delete-field! sg project)", "expected a field"),
+        ('''(create-field! sg 'Task 'text "Notes" '((visible . #t)))''', "visibility"),
+        ('''(create-field! sg 'Task 'text "Notes" '((name . "Other")))''', "display name"),
+    ]:
+        assert_validation_error(lambda: session.run(expression), message)
+    assert client.method_calls == []
+
+
+def test_file_operations_by_id():
+    """Resolve numeric attachments and typed upload targets without extra reads."""
+    client = Mock()
+    client.upload.return_value = 456
+    client.upload_thumbnail.return_value = 457
+    client.upload_filmstrip_thumbnail.return_value = 458
+    client.share_thumbnail.return_value = 457
+    client.download_attachment.side_effect = [b"movie", "copy.mov"]
+    ocotillo.Session({"__name__": "__main__", "sg": client}).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (upload! sg 'Version 7 "clip.mov" '((field_name . sg_uploaded_movie)))
+        (upload-thumbnail! sg "Version" 7 "poster.jpg")
+        (upload-filmstrip! sg 'Version 7 "strip.jpg")
+        (share-thumbnail! sg (list (entity 'Shot 3)) 'Version 7)
+        (attachment-url sg 456)
+        (download sg 456)
+        (download! sg 456 "copy.mov")
+        """)
+    attachment = {"type": "Attachment", "id": 456}
+    assert client.method_calls == [
+        call.upload("Version", 7, "clip.mov", field_name="sg_uploaded_movie"),
+        call.upload_thumbnail("Version", 7, "poster.jpg"),
+        call.upload_filmstrip_thumbnail("Version", 7, "strip.jpg"),
+        call.share_thumbnail([{"type": "Shot", "id": 3}], source_entity={"type": "Version", "id": 7}),
+        call.get_attachment_download_url(attachment),
+        call.download_attachment(attachment),
+        call.download_attachment(attachment, file_path="copy.mov"),
+    ]
+
+
+def test_sdk_uploads_and_thumbnail_sharing():
+    """Exercise real SDK file handling and inspect forms immediately before transport."""
+    forms = []
+
+    def send_form(url, params):
+        data = dict(params)
+        for key in ("file", "thumb_image"):
+            if key in data:
+                with data[key] as stream:
+                    data[key] = stream.read()
+        forms.append((url.rsplit("/", 1)[1], data))
+        return f"1:{100 + len(forms)}"
+
+    with scripted_sdk([]) as (client, _), tempfile.TemporaryDirectory() as directory, \
+            patch.object(client, "_send_form", side_effect=send_form):
+        path = Path(directory) / "review.jpg"
+        path.write_bytes(b"local test data")
+        env = {"__name__": "__main__", "sg": client, "path": str(path),
+               "stamp": datetime.datetime(2026, 12, 17, 12, 30)}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define version (sg:entity 'Version 123))
+            (define targets (list (sg:entity 'Shot 42) (sg:entity 'Asset 87)))
+            (define movie
+              (sg:upload! sg version path
+                `((field_name . sg_uploaded_movie)
+                  ("display_name" . "Animation Review")
+                  (tag_list . ("animation" "review"))
+                  (created_at . ,stamp))))
+            (define poster (sg:upload-thumbnail! sg version path))
+            (define strip (sg:upload-filmstrip! sg version path))
+            (define shared (sg:share-thumbnail! sg targets version '((filmstrip_thumbnail . #t))))
+            (define uploaded (sg:share-thumbnail! sg targets path))
+            (define attachments (list movie poster strip shared uploaded))
+            (define valid
+              (and (equal? (map sg:entity-id targets) '(42 87))
+                   (equal? (map sg:entity-id attachments) '(101 102 103 104 106))
+                   (equal? (map sg:entity-type attachments)
+                           '(Attachment Attachment Attachment Attachment Attachment))
+                   (equal? (sg:entity-site movie) "example.invalid")
+                   (sg:entity=? poster (sg:entity-reference poster))
+                   (eq? (movie 'url 'missing) 'missing)))
+            """)
+    assert env["valid"] is True
+    assert [method for method, _ in forms] == [
+        "upload_file", "publish_thumbnail", "publish_thumbnail",
+        "share_thumbnail", "publish_thumbnail", "share_thumbnail",
+    ]
+    upload, poster, strip, shared, uploaded, reused = [data for _, data in forms]
+    assert upload["file"] == b"local test data"
+    assert (upload["entity_type"], upload["entity_id"]) == ("Version", 123)
+    assert upload["field_name"] == "sg_uploaded_movie"
+    assert upload["display_name"] == "Animation Review"
+    assert upload["tag_list"] == "animation,review"
+    assert upload["created_at"] == env["stamp"].isoformat()
+    assert poster["thumb_image"] == strip["thumb_image"] == b"local test data"
+    assert "filmstrip" not in poster and strip["filmstrip"] is True
+    assert shared == {"entities": "Shot_42,Asset_87", "source_entity": "Version_123",
+                      "filmstrip_thumbnail": 1}
+    assert (uploaded["entity_type"], uploaded["entity_id"]) == ("Shot", 42)
+    assert reused["entities"] == "Asset_87" and reused["source_entity"] == "Shot_42"
+
+
+def test_sdk_attachment_downloads():
+    """Preserve queried URLs, return Scheme bytevectors and stream to disk via the SDK."""
+    payload = b"\x00\xff\x80\x01"
+    url = "https://media.invalid/clip.mov?token=offline"
+    version = {"type": "Version", "id": 7,
+               "sg_uploaded_movie": {"type": "Attachment", "id": 45, "url": url},
+               "sg_file": {"url": url, "name": "clip.mov"}}
+    replies = [("read", {"entities": [version]})]
+    with scripted_sdk(replies) as (client, _), tempfile.TemporaryDirectory() as directory, \
+            patch.object(client, "_build_opener") as opener, \
+            patch.object(client, "get_auth_cookie_handler", return_value=None):
+        destination = Path(directory) / "copy.mov"
+        opener.return_value.open.side_effect = [io.BytesIO(payload), io.BytesIO(payload)]
+        env = {"__name__": "__main__", "sg": client, "path": str(destination)}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (ocotillo shotgun))
+            (define version (find-one sg (query 'Version (select 'sg_uploaded_movie 'sg_file))))
+            (define movie (version 'sg_uploaded_movie))
+            (define direct (attachment-url sg movie))
+            (define file-url (attachment-url sg (version 'sg_file)))
+            (define ref (entity-reference movie))
+            (define by-id (attachment-url sg ref))
+            (define data (download sg movie))
+            (define valid (and (bytevector? data) (equal? data #u8(0 255 128 1))))
+            (define saved (download! sg ref path))
+            """)
+        assert env["valid"] is True
+        assert env["direct"] == env["file__url"] == url
+        assert env["by__id"] == "https://example.invalid/file_serve/attachment/45"
+        assert env["saved"] == str(destination)
+        assert destination.read_bytes() == payload
+        assert [c.args[0].full_url for c in opener.return_value.open.call_args_list] == [
+            url, env["by__id"]
+        ]
+
+
+def test_file_validation_precedes_transfer():
+    """Check every target and source before transferring a file or opening a destination."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    other.find_one.return_value = {"type": "Attachment", "id": 3}
+    env = {"__name__": "__main__", "sg": client, "other": other, "path": "test.jpg"}
+    session = ocotillo.Session(env)
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define foreign (find-one other (query 'Attachment (select 'id))))
+        (define version (entity 'Version 7))
+        (define movie (entity 'Attachment 1))
+        """)
+    for expression, message in [
+        ("(download sg version)", "Attachment"),
+        ("(attachment-url sg foreign)", "different site"),
+        ("(download! sg foreign path)", "different site"),
+        ('(download! sg movie "")', "path"),
+        ("(upload! sg foreign path)", "different site"),
+        ("(upload! sg version path '((invalid . 1)))", "unknown"),
+        ('''(upload! sg version path '((field_name . a) ("field_name" . b)))''', "duplicate"),
+        ('''(upload! sg version path '((tag_list . "a,b")))''', "list of strings"),
+        ('''(upload! sg version path '((tag_list . ("a,b"))))''', "commas"),
+        ("(upload-thumbnail! sg version path '((field_name . image)))", "unknown"),
+        ("(upload-filmstrip! sg version path '() '())", "optional"),
+        ("(share-thumbnail! sg '() path)", "nonempty list"),
+        ("(share-thumbnail! sg (list version foreign) path)", "different site"),
+        ("(share-thumbnail! sg (list version) foreign)", "different site"),
+        ("(share-thumbnail! sg (list version) path '((filmstrip_thumbnail . 1)))", "boolean"),
+    ]:
+        assert_validation_error(lambda: session.run(expression), message)
+    assert client.method_calls == []
+
+
+def test_file_methods_preserve_defaults_and_propagate_errors():
+    """A failed upload is never replayed and sharing can clear an existing thumbnail."""
+    client = Mock()
+    client.upload.side_effect = RuntimeError("upload failed")
+    client.share_thumbnail.return_value = None
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define source (entity 'Shot 1))
+        (define cleared (share-thumbnail! sg (list (entity 'Version 2)) source))
+        """)
+    assert env["cleared"] is False
+    assert_validation_error(lambda: session.run('(upload! sg source "clip.mov")'), "upload failed")
+    assert client.method_calls == [
+        call.share_thumbnail([{"type": "Version", "id": 2}],
+                             source_entity={"type": "Shot", "id": 1}),
+        call.upload("Shot", 1, "clip.mov"),
+    ]
+
+
+def test_sdk_create_selection_and_link_changes():
+    """Immediate and batch writes send the same fields and per-field modes."""
+    ref = {"type": "Task", "id": 7}
+    created = dict(ref, content="Prep", sg_status_list="wtg")
+    replies = [("create", created), ("update", [ref]), ("batch", [created, ref])]
+    with scripted_sdk(replies) as (client, requests):
+        env = {"__name__": "__main__", "sg": client}
+        ocotillo.Session(env).run("""
+            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (define alice (sg:entity 'HumanUser 42))
+            (define bob (sg:entity 'HumanUser 43))
+            (define fields '((content . "Prep")))
+            (define selection (sg:select 'content "sg_status_list"))
+            (define task (sg:create! sg 'Task fields selection))
+            (define changes
+              `((task_assignees . ,(sg:add-links alice bob))
+                (sg_reviewers . ,(sg:remove-links bob))
+                (sg_status_list . "ip")))
+            (sg:update! sg task changes)
+            (define results
+              (sg:batch! sg
+                (list (sg:create-request 'Task fields selection)
+                      (sg:update-request task changes))))
+            (define valid (and (equal? (task 'sg_status_list) "wtg")
+                               (equal? ((car results) 'sg_status_list) "wtg")))
+            """)
+    assert env["valid"] is True
+    create, update, batch = requests
+    assert create["return_fields"] == ["content", "sg_status_list"]
+    alice, bob = ({"type": "HumanUser", "id": i} for i in (42, 43))
+    assert update["fields"] == [
+        {"field_name": "task_assignees", "value": [alice, bob], "multi_entity_update_mode": "add"},
+        {"field_name": "sg_reviewers", "value": [bob], "multi_entity_update_mode": "remove"},
+        {"field_name": "sg_status_list", "value": "ip"},
+    ]
+    assert batch == [dict(create, request_type="create"), dict(update, request_type="update")]
 
 
 def test_dotenv_script_auth_without_overriding_process_environment():
