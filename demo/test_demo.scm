@@ -1,22 +1,32 @@
 ;; Run the demo checks without connecting to ShotGrid.
 (import (scheme base) (ocotillo python) (scheme process-context)
-        (srfi 64) (shotgun-demo) (demo-checks) (only datetime date datetime)
+        (srfi 64) (shotgun-demo) (demo-checks) (only datetime datetime)
+        (only (srfi 152) string-contains)
         (only demo_client DemoClient)
         (only (ocotillo shotgun) dict->entity entity entity-id update!))
 (test-begin "shotgun-demo")
 (define runner (test-runner-current))
 
-(test-equal "missing content" "—" (text None))
-(test-equal "missing link" "—" (link-name #f))
-(test-equal "null link" "—" (link-name None))
-(test-equal "link with only an ID" "9" (link-name (entity 'Asset 9)))
-(test-equal "linked code fallback" "Asset"
-  (text (dict->entity (make-dict "type" "Asset" "id" 1 "name" "" "code" "Asset"))))
-(test-equal "project" "Night Signal" (text (initial-task 'project)))
-(test-equal "assignees" "Sam" (text (initial-task 'task_assignees)))
-(test-equal "no assignees" "—" (text '()))
-(test-equal "date" "2026-03-04" (text (date 2026 3 4)))
-(test-equal "timestamp" "2026-03-05" (text (datetime 2026 3 5 12 30)))
+(define basic (example-session "tasks"))
+(define assignee-names (.evaluate basic 'assignee-names))
+(define details (.evaluate basic 'details))
+
+(test-equal "assignees" "Sam" (assignee-names (initial-task 'task_assignees)))
+(test-equal "no assignees" "—" (assignee-names '()))
+(test-equal "unnamed assignee" "—" (assignee-names (list (entity 'HumanUser 5))))
+(test-equal "multiple assignees" "Sam, Lee"
+  (assignee-names (list (car (initial-task 'task_assignees))
+                        (dict->entity (make-dict "type" "HumanUser" "id" 9 "name" "Lee")))))
+(define (details-with-due due)
+  (details (dict->entity
+             (make-dict "type" "Task" "id" 7 "content" "Lighting"
+                        "project" None "entity" None "sg_status_list" "ip"
+                        "task_assignees" #() "due_date" due
+                        "updated_at" (datetime 2026 3 5 12 30)))))
+(test-assert "missing project and entity" (string-contains (details-with-due None) "— / —"))
+(test-assert "missing due date" (string-contains (details-with-due None) "Due —"))
+(test-assert "date and timestamp"
+  (string-contains (details-with-due "2026-03-04") "Due 2026-03-04 · Updated 2026-03-05"))
 
 (define local-only
   (DemoClient (lambda () (error "A write tried to connect to ShotGrid"))))

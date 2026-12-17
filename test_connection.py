@@ -262,6 +262,10 @@ def test_find_reads_links_and_reuses_records_in_filters():
           (and (list? tasks) (entity? task)
                (eq? 'Task (entity-type task)) (= 123 (entity-id task))
                (string=? "Desert Bloom" (project 'name))
+               (string=? "Desert Bloom" (entity-display-name project))
+               (string=? "Animation" (entity-display-name task))
+               (not (entity-display-name (entity-reference task)))
+               (equal? '("Alex" "Sam") (map entity-display-name people))
                (string=? "example.invalid" (entity-site project))
                (equal? '(7 8) (map entity-id people))
                (null? (task 'tags))
@@ -288,6 +292,7 @@ def test_find_reads_links_and_reuses_records_in_filters():
     assert env["exported"]["project"] is not task["project"]
     assert env["reference"] == {"type": "Task", "id": 123}
     assert client.find.call_count == 2
+    client.find_one.assert_not_called()
     client.find.assert_called_with(
         "Task",
         [{"filter_operator": "all", "filters": [
@@ -305,6 +310,9 @@ def test_find_reads_links_and_reuses_records_in_filters():
     assert_validation_error(lambda: session.run("(task 'unknown)"), "missing entity field")
     assert_validation_error(lambda: session.run("(task 123)"), "symbol or string")
     assert_validation_error(lambda: session.run("(task 'id 0 1)"), "at most one default")
+    assert_validation_error(
+        lambda: session.run("(entity-display-name task 0 1)"), "at most one default"
+    )
 
 
 def test_callable_entities_preserve_shotgrid_field_paths():

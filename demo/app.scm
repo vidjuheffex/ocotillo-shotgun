@@ -53,7 +53,7 @@
     (stack (properties (objectName "demo-pages"))
       (selection page)
       (example-page "basic-page" "Basic Usage"
-        "Pick a status, run the query, then select a task to see its details." "tasks")
+        "Run the query, then select an in-progress task to see its details." "tasks")
       (example-page "async-page" "Async/Await"
         "Run the query, then click Add one while you wait." "async_tasks")
       (example-page "writing-page" "Writing Data"

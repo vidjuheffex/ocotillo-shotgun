@@ -1,5 +1,7 @@
+import asyncio
+
 from demo_client import sg
-from PySide6.QtCore import QThreadPool, QTimer
+from PySide6 import QtAsyncio
 from PySide6.QtWidgets import (
     QApplication, QLabel, QPushButton, QVBoxLayout, QWidget,
 )
@@ -7,41 +9,35 @@ from PySide6.QtWidgets import (
 app = QApplication([])
 window = QWidget()
 layout = QVBoxLayout(window)
+tasks = QLabel("Tasks returned · 0")
 run = QPushButton("Run query")
-tasks = QLabel("0")
+clicks = 0
+counter = QLabel("Clicks · 0")
 add = QPushButton("Add one")
-clicks = QLabel("0")
 
 
-def run_query():
-    """Start the request without blocking Qt."""
+async def load_tasks():
+    """Keep Qt responsive while Shotgun runs on a worker."""
     run.setEnabled(False)
-    QThreadPool.globalInstance().start(fetch_tasks)
-
-
-def fetch_tasks():
-    """Query on a worker and send the count back to Qt."""
-    result = sg.find("Task", [], ["id"], limit=20)
-    count = str(len(result))
-    QTimer.singleShot(0, window, lambda: show_count(count))
-
-
-def show_count(count):
-    """Update the widgets on the UI thread."""
-    tasks.setText(count)
+    tasks.setText("Loading tasks…")
+    result = await asyncio.to_thread(
+        sg.find, "Task", [], ["id"], limit=20
+    )
+    tasks.setText(f"Tasks returned · {len(result)}")
     run.setEnabled(True)
 
 
 def increment():
-    """Handle clicks even while the query runs."""
-    clicks.setText(str(int(clicks.text()) + 1))
+    """Count clicks while the request is in progress."""
+    global clicks
+    clicks += 1
+    counter.setText(f"Clicks · {clicks}")
 
 
-run.clicked.connect(run_query)
+run.clicked.connect(lambda: asyncio.create_task(load_tasks()))
 add.clicked.connect(increment)
-for widget in (QLabel("Tasks returned"), run, tasks,
-               QLabel("Clicks"), add, clicks):
+for widget in (tasks, run, counter, add):
     layout.addWidget(widget)
 
 window.show()
-app.exec()
+QtAsyncio.run()

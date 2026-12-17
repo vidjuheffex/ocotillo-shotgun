@@ -1,15 +1,14 @@
-from datetime import date
-
 from demo_client import sg
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
-    QApplication, QComboBox, QLabel, QPushButton, QTableWidget,
+    QApplication, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
 )
 
 # Request up to 20 tasks, newest updates first.
 task_query = dict(
     entity_type="Task",
+    filters=[["sg_status_list", "is", "ip"]],
     fields=[
         "id", "content", "sg_status_list", "project",
         "entity", "task_assignees",
@@ -24,23 +23,18 @@ task_query = dict(
 
 
 def text(value):
-    """Format links, people and dates."""
+    """Format links, people and table cells."""
     if isinstance(value, dict):
         return value["name"]
     if isinstance(value, list):
         return ", ".join(map(text, value)) or "—"
-    if isinstance(value, date):
-        return value.isoformat()[:10]
     return str(value) if value else "—"
 
 
 app = QApplication([])
 window = QWidget()
 layout = QVBoxLayout(window)
-status = QComboBox()
-status.addItem("In progress (ip)", "ip")
-status.addItem("Final (fin)", "fin")
-run = QPushButton("Run query")
+run = QPushButton("Run Query for In Progress Tasks")
 table = QTableWidget(0, 4)
 table.setHorizontalHeaderLabels([
     "Task", "Status", "Project", "Shot / Asset",
@@ -54,7 +48,6 @@ header.setSortIndicator(-1, Qt.AscendingOrder)
 detail = QLabel()
 detail.setTextFormat(Qt.PlainText)
 detail.setWordWrap(True)
-layout.addWidget(status)
 layout.addWidget(run)
 layout.addWidget(table)
 layout.addWidget(QLabel("Selected task"))
@@ -82,15 +75,14 @@ def update_detail():
         f"{text(task['entity'])}"
         f" · Status {task['sg_status_list']}\n"
         f"Assignees {text(task['task_assignees'])}"
-        f" · Due {text(task['due_date'])}"
-        f" · Updated {text(task['updated_at'])}"
+        f" · Due {task['due_date'] or '—'}"
+        f" · Updated {task['updated_at']:%Y-%m-%d}"
     )
 
 
 def run_query():
     """Restore the selected Task after a refresh."""
-    filters = [["sg_status_list", "is", status.currentData()]]
-    tasks = sg.find(filters=filters, **task_query)
+    tasks = sg.find(**task_query)
     previous = selected_task()
     restore = None
     fields = (

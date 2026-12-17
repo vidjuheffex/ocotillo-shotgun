@@ -1,20 +1,28 @@
 (import (scheme base) (ocotillo shotgun)
         (rename (only (scheme list) find) (find list-find))
-        (only (shotgun-demo) sg text link-name)
+        (only (srfi 152) string-join)
+        (only (ocotillo python) none? dot-syntax)
+        (only (shotgun-demo) sg)
         (reactive) (reactive qt))
 
-(define-reactive status "ip")
 (define-reactive tasks '())
 (define-reactive selected-id #f)
 
 ;; Request up to 20 tasks, newest updates first.
-(define (task-query status)
+(define task-query
   (query 'Task
-    (where (= sg_status_list status))
+    (where (= sg_status_list "ip"))
     (select 'id 'content 'sg_status_list 'project 'entity
             'task_assignees 'due_date 'updated_at)
     (order (desc 'updated_at) (desc 'id))
     (limit 20)))
+
+(define (assignee-names people)
+  (if (null? people)
+      "—"
+      (string-join
+        (map (lambda (person) (entity-display-name person "—")) people)
+        ", ")))
 
 ;; Look up the selected ID in the latest results.
 (define-computed selected-task
@@ -23,25 +31,22 @@
                   tasks)))
 
 (define (details task)
+  (define due (task 'due_date))
   (string-append
     (task 'content) " · Task #"
     (number->string (entity-id task)) "\n"
-    (link-name (task 'project)) " / "
-    (link-name (task 'entity))
+    (entity-display-name (task 'project) "—") " / "
+    (entity-display-name (task 'entity) "—")
     " · Status " (task 'sg_status_list)
-    "\nAssignees " (text (task 'task_assignees))
-    " · Due " (text (task 'due_date))
-    " · Updated " (text (task 'updated_at))))
+    "\nAssignees " (assignee-names (task 'task_assignees))
+    " · Due " (if (none? due) "—" due)
+    " · Updated " (.strftime (task 'updated_at) "%Y-%m-%d")))
 
 (application
   (column
-    (row
-      (combo-box '(("In progress (ip)" . "ip")
-                   ("Final (fin)" . "fin"))
-        status)
-      (button "Run query"
-        (on clicked ()
-          (set! tasks (find sg (task-query status))))))
+    (button "Run Query for In Progress Tasks"
+      (on clicked ()
+        (set! tasks (find sg task-query))))
 
     (table-view
       (rows tasks)
@@ -51,9 +56,9 @@
       (column "Status"
         (value (task) (task 'sg_status_list)))
       (column "Project"
-        (value (task) (link-name (task 'project))))
+        (value (task) (entity-display-name (task 'project) "—")))
       (column "Shot / Asset"
-        (value (task) (link-name (task 'entity)))))
+        (value (task) (entity-display-name (task 'entity) "—"))))
 
     (label "Selected task")
     (label (if selected-task

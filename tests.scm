@@ -201,6 +201,28 @@
 (define task (dict->entity task-data))
 (check "entities and references are callable"
        '(#t #t #t) (list (entity? task) (procedure? task) (procedure? shot-reference)))
+(check "display names use loaded name, code and Task content"
+       '("Desert Bloom" "sh010" "Animation")
+       (map entity-display-name (list (task 'project) (dict->entity shot-record) task)))
+(define (named-task name code)
+  (dict->entity (make-dict "type" "Task" "id" 1 "name" name "code" code "content" "Prep")))
+(check "display names prefer name over code over Task content"
+       '("Name" "Code" "Prep")
+       (map entity-display-name
+            (list (named-task "Name" "Code") (named-task "" "Code") (named-task None #f))))
+(check "display names ignore non-string values and non-Task content"
+       "Unnamed"
+       (entity-display-name
+         (dict->entity (make-dict "type" "Note" "id" 1 "name" 42 "content" "Body"))
+         "Unnamed"))
+(check "missing links and ID-only references use the optional default"
+       '(#f #f #f "—" unknown)
+       (list (entity-display-name None) (entity-display-name #f)
+             (entity-display-name shot-reference)
+             (entity-display-name None "—") (entity-display-name shot-reference 'unknown)))
+(check "resolving a display name leaves literal field access unchanged"
+       '(missing "Animation")
+       (list (task 'name 'missing) (entity-display-name task "—")))
 (check "map projects keys in the requested order"
        '(7 "Animation" "sq010")
        (map task '(id content entity.Shot.sg_sequence.Sequence.code)))

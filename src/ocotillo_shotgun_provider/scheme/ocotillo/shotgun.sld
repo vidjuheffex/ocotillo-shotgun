@@ -11,6 +11,7 @@
           (srfi 177))
   (export where select filter is in all any order asc desc limit query
           entity entity? entity-type entity-id entity-site entity=? entity-reference
+          entity-display-name
           compile-filter compile-query find find-one dict->entity entity->dict Shotgun
           create! update! delete! revive!)
   (begin
@@ -145,6 +146,19 @@
 
     (define (entity type id)
       (checked-entity #f type id #f))
+
+    ;; Resolve a label from loaded fields only, including partial links.
+    (define (entity-display-name record . fallback)
+      (define (field key)
+        (let ((value (record key #f)))
+          (and (string? value) (not (string=? value "")) value)))
+      (when (> (length fallback) 1)
+        (error "entity-display-name: expected at most one default"))
+      (or (and (entity? record)
+               (or (field 'name)
+                   (field 'code)
+                   (and (eq? (entity-type record) 'Task) (field 'content))))
+          (and (pair? fallback) (car fallback))))
 
     (define (entity=? left right)
       (and (equal? (entity-site left) (entity-site right))

@@ -2,7 +2,7 @@
 
 import os
 import sys
-from datetime import date, timedelta
+from datetime import datetime, timedelta
 from threading import current_thread, main_thread
 from time import sleep
 
@@ -12,7 +12,7 @@ from shotgun_api3 import Shotgun
 
 def sample_tasks():
     """Build the Task records shared by the Scheme and Python examples."""
-    today = date.today()
+    updated = datetime.now().astimezone()
     names = (
         "Layout pass", "Animation polish", "Lighting review", "Compositing",
         "FX simulation", "Matchmove", "Editorial notes", "Final delivery",
@@ -31,8 +31,8 @@ def sample_tasks():
             "task_assignees": [
                 {"type": "HumanUser", "id": 1 + i % 4, "name": artists[i % 4]}
             ],
-            "due_date": today + timedelta(days=i % 9 - 3),
-            "updated_at": today,
+            "due_date": (updated.date() + timedelta(days=i % 9 - 3)).isoformat(),
+            "updated_at": updated,
         }
         for i in range(32)
     ]

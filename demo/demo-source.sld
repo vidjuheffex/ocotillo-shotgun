@@ -50,7 +50,7 @@
                      (member token '("True" "False" "None"))) literal)
                 ((member token '("import" "from" "as" "def" "return" "if" "else"
                                  "for" "in" "and" "or" "not" "with" "is" "try" "except" "lambda" "class" "global")) keyword)
-                ((member token '("QThreadPool" "QTimer" "update")) accent)
+                ((member token '("async" "await" "update")) accent)
                 ((member token '("task_query" "tasks" "task" "sg" "table" "detail")) field)
                 (else #f)))))
 

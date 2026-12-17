@@ -186,15 +186,19 @@ An entity takes a symbol or string and an optional default. A missing key raises
 
 **Dotted paths and local links.** ShotGrid field hopping uses a literal key such as `entity.Shot.code` in `where`, `select`, and result lookups. Selecting that path alone does not load `entity`. When you select `project` itself and the link is populated, `((task 'project) 'name)` calls the linked Project. The second argument to `(task 'project 'name)` is a fallback value. Neither form issues a network request.
 
-For nullable values, import `None` and `none?` from Ocotillo. Scheme treats `None` as true, so `or` alone will not replace it.
+**Display names.** `(entity-display-name record)` returns the first nonempty
+string in `name`, `code`, or, for Tasks, `content`. It reads only loaded fields
+and never queries ShotGrid. An unnamed record, an ID-only reference, `#f`
+or Python `None` gives `#f` unless you pass a fallback.
 
 ```scheme
-(import (only (ocotillo python) None none?))
-
 (define (project-name task)
-  (let ((project (task 'project None)))
-    (if (none? project) "—" (project 'name "—"))))
+  (entity-display-name (task 'project #f) "—"))
 ```
+
+Use `(task 'name #f)` to read just the literal `name` field. For nullable
+fields in general, use `none?` from `(ocotillo python)`. Scheme treats
+Python `None` as true, so `or` alone will not replace it.
 
 - `(entity 'Project 42)` constructs a callable reference. References and read results both satisfy `entity?`. Use `entity-type` and `entity-id` to get the symbolic type and positive exact integer ID.
 - Linked dictionaries with both `"type"` and `"id"` become entities. Lists become Scheme lists. For a populated list of assignees, use `(map entity-id (task 'task_assignees))`.

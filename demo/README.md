@@ -7,11 +7,10 @@ The **Async/Await** tab shows how a click counter stays responsive during a quer
 
 ## What to try
 
-1. **In progress (ip)** is selected by default. Switch between **Scheme** and **Python** to compare the same status filter.
-2. Click **Run query**. The returned tasks populate the table on the right.
-3. Click a task. The example looks up its ID in those results and displays
-   its project, shot or asset, assignees, and dates. Try **Final (fin)** and run
-   again to see the selection clear when the previous task is filtered out.
+1. Click **Run Query for In Progress Tasks** to populate the table.
+2. Switch between **Scheme** and **Python** to compare the same status filter.
+3. Click a task to see its project, shot or asset, assignees and dates.
+   Sort the table or rerun the query to see the selection follow the task ID.
 4. In **Async/Await**, click **Run query** and then **Add one** a few times.
    Each click increases the counter immediately. The sample query takes two
    seconds, then the task count updates independently.
@@ -57,8 +56,7 @@ The real `(ocotillo shotgun)` library accepts these environment **names**:
 Choose **exactly one complete authentication mode**. Incomplete or conflicting
 modes are rejected. The constructor loads `.env` from the **current working
 directory**, without overriding already-exported variables. `uv --no-env-file`
-keeps uv from pre-loading dotenv values; Shotgun loads them lazily on the first
-click of **Run query**. Run from this directory:
+keeps uv from pre-loading dotenv values. Shotgun loads them on the first query.
 
 ```sh
 cp .env.example .env   # edit .env with your private credentials
@@ -86,7 +84,7 @@ remains a compatibility alias for `main.scm`.
 
 The app is offline by default. Pass `--offline` to select sample mode explicitly.
 In live mode, **Basic Usage** and **Async/Await** each initialize their own
-client on the first click of **Run query**. **Writing Data** always uses a
+client on the first query. **Writing Data** always uses a
 local sample. `--check` and `--smoke` always run offline.
 
 If a live query fails, check the authentication settings, site access and
@@ -127,13 +125,9 @@ With `--live`, the Python read examples use script credentials from `SHOTGUN_URL
 
 ## Basic Usage
 
-The status picker sets the filter for the next query. Reactive Qt 0.5.0
-binds each label's paired value directly to `status`, so choosing **Final**
-sets it to `"fin"`. Both languages show
-the code that builds the filter, so changing the status leaves the source
-unchanged. **Run query** calls `(find sg (task-query status))` synchronously.
-The returned list replaces `tasks` directly. Both examples assume the response
-includes the requested fields.
+The query filters Tasks with `(where (= sg_status_list "ip"))` and requests
+up to 20 records, most recently updated first. **Run Query for In Progress Tasks**
+calls `(find sg task-query)` synchronously. The returned list replaces `tasks`.
 
 The table binds directly to `(rows tasks)`. Each column reads a named field,
 such as `(task 'content)` or `(task 'sg_status_list)`. The table uses
@@ -144,9 +138,9 @@ disappears after filtering, the selection clears.
 The embedded examples inherit colors, fonts and control styling from the
 viewer's `shotgun-demo.qss`. Standalone examples use Qt's default appearance.
 The table keeps its default column widths and row numbers in both cases.
-The shared `(shotgun-demo)` library supplies sample data and formatting.
-Its `link-name` helper tries a linked name, code and numeric ID in order.
-`text` formats dates, assignees and missing values for display.
+Basic Usage imports only the client `sg` from `(shotgun-demo)`.
+The example uses `entity-display-name` from `(ocotillo shotgun)` for linked
+records and assignees. It displays `"—"` when a link has no loaded name or code.
 
 ## Async/Await
 
@@ -159,9 +153,11 @@ only the code pane. The running query and click count stay intact.
 finishes, the handler resumes on the UI thread and updates the task count.
 The demo adds a two-second delay only when using sample data.
 
-The Python example in `async_tasks.py` runs the same query with PySide6’s
-`QThreadPool`. It uses `QTimer.singleShot` with the window as context to
-update the count on the UI thread. The interactive demo runs Scheme.
+The Python example in `async_tasks.py` uses `QtAsyncio.run()` from PySide6
+Addons to run Python coroutines on Qt's event loop. Clicking **Run query**
+schedules `load_tasks()`. It awaits `asyncio.to_thread(sg.find, ...)` so
+the query runs on a worker and the label updates on the UI thread.
+The interactive demo runs Scheme.
 
 ## Writing Data
 
@@ -210,10 +206,9 @@ run with generated data and make zero live requests.
 
 `test_demo.scm` checks field formatting, local status updates and both read queries.
 `--check` loads the queries from Basic Usage and Async/Await and verifies
-their fields, filters, limits and offline results. `--smoke` drives the actual
-Run query button, compares all six code panes with the source files, selects
-a returned task, sorts the table, and checks that a
-filter can clear the selected task. It also checks that the window starts
+their fields, filters, limits and offline results. `--smoke` clicks the
+full-width query button, compares all six code panes with the source files,
+and checks that selection survives sorting and refreshing. It also checks that the window starts
 maximized, clicks the counter while the query is pending, and verifies
 that the task count updates without resetting the counter. It checks that
 the sample status changes only on save and survives a tab switch.

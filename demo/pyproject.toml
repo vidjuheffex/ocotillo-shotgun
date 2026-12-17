@@ -9,6 +9,7 @@ dependencies = [
     "ocotillo-shotgun",
     "ocotillo-reactive>=0.5.0",
     "ocotillo-reactive-qt>=0.5.0",
+    "pyside6-addons>=6.10",
 ]
 
 [tool.uv]
