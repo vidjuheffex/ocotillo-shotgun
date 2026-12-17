@@ -63,7 +63,7 @@ sg.find(
 )
 ```
 
-Treat the exported compiler's output as a compatibility surface. The sibling reactive demo already inspects it in offline tests.
+Treat the exported compiler's output as a compatibility surface. The [demo](demo/README.md) inspects it in offline tests.
 
 | Compiled key | Meaning |
 | --- | --- |

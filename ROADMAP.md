@@ -55,7 +55,7 @@ The two read procedures share a keyword argument builder. Adding a clause still 
 
 ## 3. Let callers fetch a specific page
 
-The adjacent reactive demo displays a bounded snapshot of up to 20 Tasks. A user who wants older Tasks needs a way to request the next page while keeping each read bounded. The SDK already supports a `page` keyword.
+The [reactive demo](demo/README.md) displays a bounded snapshot of up to 20 Tasks. A user who wants older Tasks needs a way to request the next page while keeping each read bounded. The SDK already supports a `page` keyword.
 
 ```scheme
 ;; Proposed syntax, unavailable today

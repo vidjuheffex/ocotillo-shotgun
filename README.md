@@ -21,6 +21,21 @@ Keep `.env` private. It is ignored by Git, but do not commit it, share it, or ex
 
 `uv sync` installs the project and its dependencies into the project environment. The project is packaged as `ocotillo_shotgun_provider`; it registers its bundled Scheme library source with Ocotillo through the `ocotillo.library_sources` entry point. The same library directory is configured for checkout use, so `(ocotillo shotgun)` can be imported by Ocotillo without copying the library.
 
+## Interactive demo
+
+The [Shotgun Demo](demo/README.md) covers basic queries, async/await and
+simulated status updates. It has its own uv project, lockfile and virtual
+environment in `demo/`. Installing `ocotillo-shotgun` alone leaves out
+Reactive and Qt.
+
+The demo currently needs an adjacent `ocotillo-reactive` checkout with
+`async` and `await` in `(reactive qt)`. From the repository root, run
+
+```sh
+cd demo
+uv run --locked --no-env-file ocotillo main.scm --offline
+```
+
 ## Shotgun client and authentication
 
 `(Shotgun)` constructs the actual imported `shotgun_api3.Shotgun` using environment settings by default. The constructor accepts script, human, and session-token credentials supported by the Python API constructor.
