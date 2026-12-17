@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-17
+
 ### Added
 
 - Query ShotGrid from Ocotillo Scheme with filters, ordering, paging and field selection.
@@ -14,4 +16,5 @@ and [Semantic Versioning](https://semver.org/).
 - Configure script, user or session authentication, timeouts and retries.
 - Compare Scheme and Python examples in a standalone Qt demo with offline sample data.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/commits/main
+[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/vidjuheffex/ocotillo-shotgun/releases/tag/v0.1.0
