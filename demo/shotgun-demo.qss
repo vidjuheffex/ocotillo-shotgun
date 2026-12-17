@@ -41,10 +41,22 @@ QTabWidget#source-languages QTabBar::tab:hover { background:#d3ddfa; color:#243c
 QTabWidget#source-languages QTabBar::tab:selected { background:#395fe5; color:white; border-color:#395fe5; }
 QWidget#sidebar { background:#111c32; }
 QWidget#sidebar QLabel { color:#eef3ff; padding-left:12px; }
-QWidget#sidebar QLabel.brand { font-size:16px; font-weight:700; padding-bottom:22px; }
+QWidget#sidebar QLabel.brand { font-size:16px; font-weight:700; padding-bottom:6px; }
 QWidget#sidebar QLabel.eyebrow { color:#92a4c8; font-size:11px; letter-spacing:2px; font-weight:600; padding-bottom:4px; }
 QWidget#sidebar QLabel.mode { color:#8ddbb6; font-size:12px; }
-QPushButton.nav { text-align:left; border:0; border-radius:7px; color:#c3d0e9; background:transparent; padding:12px; font-weight:600; }
+QPushButton.nav { text-align:left; border:0; border-radius:7px; color:#c3d0e9; background:transparent; padding:9px 10px; font-weight:600; }
 QPushButton.nav:hover { background:#223556; color:white; }
 QPushButton.nav:checked { background:#395fe5; color:white; }
-QPushButton.nav:focus { border:1px solid #b5cbff; padding:11px; }
+QPushButton.nav:focus { border:1px solid #b5cbff; padding:8px 9px; }
+
+QScrollArea#demo-menu, QScrollArea#demo-menu > QWidget, QScrollArea#demo-menu > QWidget > QWidget { background:#111c32; border:0; }
+QScrollArea#demo-menu QScrollBar:vertical { width:7px; background:#111c32; }
+QScrollArea#demo-menu QScrollBar::handle:vertical { background:#465675; border-radius:3px; min-height:24px; }
+QScrollArea#demo-menu QScrollBar::add-line:vertical, QScrollArea#demo-menu QScrollBar::sub-line:vertical { height:0; }
+QWidget#sidebar QLabel.eyebrow { padding-top:10px; }
+QWidget.card QLineEdit, QWidget.card QSpinBox, QWidget.card QPlainTextEdit {
+    background:#f7f9fe; color:#17233b; border:1px solid #cbd5e6; border-radius:7px;
+    padding:8px; font-size:14px; selection-background-color:#395fe5; selection-color:white;
+}
+QWidget.card QPlainTextEdit { font-family:'Inter','Segoe UI',sans-serif; padding:12px; }
+QWidget.card QCheckBox { color:#17233b; font-size:13px; padding:4px; }

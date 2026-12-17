@@ -1,0 +1,44 @@
+from demo_client import sg
+from PySide6.QtWidgets import (
+    QApplication, QCheckBox, QLabel, QPushButton, QSpinBox,
+    QTableWidget, QTableWidgetItem,
+    QVBoxLayout, QWidget,
+)
+
+app = QApplication([])
+window = QWidget()
+layout = QVBoxLayout(window)
+page = QSpinBox()
+page.setMinimum(1)
+retired = QCheckBox("Retired tasks only")
+archived = QCheckBox("Include archived projects")
+archived.setChecked(True)
+load = QPushButton("Load page")
+table = QTableWidget(0, 3)
+table.setHorizontalHeaderLabels(["ID", "Task", "Project"])
+table.setEditTriggers(QTableWidget.NoEditTriggers)
+
+
+def load_page():
+    """Request one page with a stable sort order."""
+    tasks = sg.find(
+        "Task", [], ["content", "project"],
+        order=[{"field_name": "id", "direction": "asc"}],
+        limit=5, page=page.value(),
+        retired_only=retired.isChecked(),
+        include_archived_projects=archived.isChecked(),
+    )
+    table.setRowCount(len(tasks))
+    for row, task in enumerate(tasks):
+        project = task["project"]
+        values = (str(task["id"]), task["content"],
+                  project["name"] if project else "—")
+        for col, value in enumerate(values):
+            table.setItem(row, col, QTableWidgetItem(value))
+
+
+load.clicked.connect(load_page)
+for widget in (QLabel("Page"), page, retired, archived, load, table):
+    layout.addWidget(widget)
+window.show()
+app.exec()

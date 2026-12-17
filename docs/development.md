@@ -8,7 +8,7 @@ commands from the repository root.
 | Command | What it checks |
 | --- | --- |
 | `make test` | Scheme queries, offline SDK calls and the query compiler example |
-| `make test-demo` | Demo checks and offscreen Qt smoke tests in both normal and development mode |
+| `make test-demo` | Scheme and Python demo checks and offscreen Qt smoke tests in normal and development mode |
 | `make docs` | Strict MkDocs build in `web/dist` |
 | `make dist` | Source distribution and wheel in `dist` |
 | `make check-wheel` | Rebuild and run the library checks outside the checkout in a fresh environment |

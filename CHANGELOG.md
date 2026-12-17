@@ -5,6 +5,12 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- Twelve Scheme and Python demo pairs covering pagination, filter presets,
+  search, summaries, Notes, activity, schema, Task lifecycle, assignees,
+  attachments and thumbnails. All writes stay local.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

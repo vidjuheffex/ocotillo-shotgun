@@ -118,7 +118,7 @@ sends the list to ShotGrid.
 ```
 
 Calling this procedure on a live client creates a Lighting Task, marks
-`task` final and retires `obsolete`. Try the [Batch Writes demo](demo.md#batch-writes)
+`task` final and retires `obsolete`. Try the [Batch Writes demo](demo.md#local-writes)
 to run it against local data.
 
 `batch!` checks every request, including targets and links, before sending

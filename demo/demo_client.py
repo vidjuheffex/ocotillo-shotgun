@@ -2,44 +2,14 @@
 
 import os
 import sys
-from datetime import datetime, timedelta
+from pathlib import Path
 from threading import current_thread, main_thread
 from time import sleep
 
 from dotenv import load_dotenv
 from shotgun_api3 import Shotgun
 
-
-def sample_tasks():
-    """Build the Task records shared by the Scheme and Python examples."""
-    updated = datetime.now().astimezone()
-    names = (
-        "Layout pass", "Animation polish", "Lighting review", "Compositing",
-        "FX simulation", "Matchmove", "Editorial notes", "Final delivery",
-    )
-    statuses = ("ip", "rev", "wtg", "fin", "hld", "ip", "rev", "cmpt")
-    projects = ("Desert Bloom", "Night Signal")
-    artists = ("Alex", "Sam", "Morgan", "Riley")
-    return [
-        {
-            "type": "Task",
-            "id": 1000 + i,
-            "content": names[i % len(names)],
-            "sg_status_list": statuses[i % len(statuses)],
-            "project": {"type": "Project", "id": 1 + i % 2, "name": projects[i % 2]},
-            "entity": {"type": "Shot", "id": i + 1, "name": f"SH_{(i + 1) * 10}"},
-            "task_assignees": [
-                {"type": "HumanUser", "id": 1 + i % 4, "name": artists[i % 4]}
-            ],
-            "due_date": (updated.date() + timedelta(days=i % 9 - 3)).isoformat(),
-            "updated_at": updated,
-        }
-        for i in range(32)
-    ]
-
-
-initial_task = sample_tasks()[29]
-obsolete_task = {**initial_task, "id": 1032, "content": "Temporary lighting"}
+from demo_data import SampleReads, initial_task, obsolete_task
 
 
 class DemoClient:
@@ -50,35 +20,115 @@ class DemoClient:
         self.readers = {}
         self.batch_tasks = {task["id"]: task for task in (initial_task, obsolete_task)}
 
-    def find(self, entity_type, filters, fields, *, limit, order=None):
+        self.local = SampleReads()
+        self.created = {}
+        self.retired = set()
+        self.assignees = {person["id"]: person for person in initial_task["task_assignees"]}
+        self.custom_fields = {}
+        self.files = {}
+        self.thumbnails = {}
+
+    def reader(self):
         """Keep the UI and background requests on separate SDK connections."""
         background = current_thread() is not main_thread()
         if self.connect:
             if background not in self.readers:
                 self.readers[background] = self.connect()
-            options = {"order": order} if order else {}
-            return self.readers[background].find(
-                entity_type, filters, fields, limit=limit, **options
-            )
-
+            return self.readers[background]
         if background:
             sleep(2)
-        rows = sample_tasks()
-        for field, _, value in filters:
-            rows = [row for row in rows if row[field] == value]
-        for spec in reversed(order or []):
-            rows.sort(
-                key=lambda row: row[spec["field_name"]],
-                reverse=spec["direction"] == "desc",
-            )
-        return [
-            {key: row[key] for key in ("type", "id", *fields)}
-            for row in rows[:limit]
-        ]
+        return self.local
 
-    def update(self, kind, task_id, fields):
-        """Return the edited Task without contacting a live site."""
+    def find(self, *args, **options):
+        return self.reader().find(*args, **options)
+
+    def text_search(self, *args, **options):
+        return self.reader().text_search(*args, **options)
+
+    def summarize(self, *args, **options):
+        return self.reader().summarize(*args, **options)
+
+    def note_thread_read(self, *args, **options):
+        return self.reader().note_thread_read(*args, **options)
+
+    def activity_stream_read(self, *args, **options):
+        return self.reader().activity_stream_read(*args, **options)
+
+    def schema_field_read(self, kind, field_name=None):
+        """Keep the schema editor's readback on the same local field."""
+        if field_name in self.custom_fields:
+            return {field_name: self.custom_fields[field_name]}
+        if field_name is None:
+            return self.reader().schema_field_read(kind)
+        return self.reader().schema_field_read(kind, field_name)
+
+    def schema_field_create(self, kind, data_type, display_name):
+        name = "sg_" + display_name.lower().replace(" ", "_")
+        self.custom_fields[name] = {
+            "name": {"value": display_name}, "data_type": {"value": data_type},
+        }
+        return name
+
+    def schema_field_update(self, kind, name, data):
+        self.custom_fields[name].update({key: {"value": value} for key, value in data.items()})
+        return True
+
+    def schema_field_delete(self, kind, name):
+        del self.custom_fields[name]
+        return True
+
+    def create(self, kind, data, return_fields):
+        task_id = 2001 + len(self.created)
+        task = {"type": kind, "id": task_id, "sg_status_list": "wtg", **data}
+        self.created[task_id] = task
+        return {key: task[key] for key in ("type", "id", *return_fields)}
+
+    def delete(self, kind, task_id):
+        if task_id not in self.created or task_id in self.retired:
+            return False
+        self.retired.add(task_id)
+        return True
+
+    def revive(self, kind, task_id):
+        if task_id not in self.retired:
+            return False
+        self.retired.remove(task_id)
+        return True
+
+    def update(self, kind, task_id, fields, multi_entity_update_modes=None):
+        """Apply the requested link change without modifying the shared Task."""
+        if multi_entity_update_modes:
+            mode = multi_entity_update_modes["task_assignees"]
+            for link in fields["task_assignees"]:
+                if mode == "add":
+                    self.assignees[link["id"]] = {**link, "name": "Alex"}
+                elif mode == "remove":
+                    self.assignees.pop(link["id"], None)
+            fields = {"task_assignees": list(self.assignees.values())}
         return {**initial_task, "type": kind, "id": task_id, **fields}
+
+    def upload(self, kind, record_id, path):
+        """Store a copy of the local file in memory for the download example."""
+        attachment = 456 + len(self.files)
+        self.files[attachment] = (Path(__file__).parent / path).read_bytes()
+        return attachment
+
+    def get_attachment_download_url(self, attachment):
+        return f"https://demo.invalid/file_serve/attachment/{attachment['id']}"
+
+    def download_attachment(self, attachment):
+        return self.files[attachment["id"]]
+
+    def upload_thumbnail(self, kind, record_id, path):
+        attachment = self.upload(kind, record_id, path)
+        self.thumbnails[kind, record_id] = attachment
+        return attachment
+
+    def share_thumbnail(self, entities, source_entity):
+        attachment = self.thumbnails[source_entity["type"], source_entity["id"]]
+        for target in entities:
+            self.thumbnails[target["type"], target["id"]] = attachment
+        return attachment
 
     def batch(self, requests):
         """Apply the example's Task writes locally once every operation succeeds."""

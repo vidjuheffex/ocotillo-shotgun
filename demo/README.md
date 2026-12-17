@@ -1,9 +1,8 @@
 # Shotgun Demo
 
-An **Ocotillo Scheme** walkthrough for the Shotgun query DSL and
-Reactive Qt. The window opens maximized on **Basic Usage**. This demo follows
-a Task query from Scheme to the results table and the selected task's details.
-The **Async/Await** tab shows how a click counter stays responsive during a query.
+Compare 16 working ShotGrid examples in Ocotillo Scheme and Python.
+The viewer runs the Scheme source you see. Use the language tabs to compare
+the equivalent standalone Python program without resetting the example.
 
 ## What to try
 
@@ -85,12 +84,13 @@ restart the viewer to load the new code. The old `dev.scm` entry point
 remains a compatibility alias for `main.scm`.
 
 The app is offline by default. Pass `--offline` to select sample mode explicitly.
-In live mode, **Basic Usage** and **Async/Await** each initialize their own
-client on the first query. **Writing Data** and **Batch Writes** always
-use local samples. `--check` and `--smoke` always run offline.
+In live mode, **Reads** connects on the first request. Use Note and Project
+IDs from your site. **Local Writes** always uses sample data, including
+schema changes, uploads and thumbnail sharing. No write contacts the site.
+`--check` and `--smoke` always run offline.
 
-If a live query fails, check the authentication settings, site access and
-permissions for the standard Task fields. Restart after changing credentials.
+If a live query fails, check authentication, permissions and the requested
+fields. Restart after changing credentials.
 
 ## Running the examples
 
@@ -103,8 +103,20 @@ navigation, the code editor, headings and the surrounding frame.
 | --- | --- | --- |
 | Basic Usage | [tasks.scm](tasks.scm) | [tasks.py](tasks.py) |
 | Async/Await | [async_tasks.scm](async_tasks.scm) | [async_tasks.py](async_tasks.py) |
+| Task Pages | [task_pages.scm](task_pages.scm) | [task_pages.py](task_pages.py) |
+| Latest Versions | [latest_versions.scm](latest_versions.scm) | [latest_versions.py](latest_versions.py) |
+| Text Search | [search_records.scm](search_records.scm) | [search_records.py](search_records.py) |
+| Summaries | [task_summary.scm](task_summary.scm) | [task_summary.py](task_summary.py) |
+| Note Threads | [note_thread.scm](note_thread.scm) | [note_thread.py](note_thread.py) |
+| Activity Stream | [activity_stream.scm](activity_stream.scm) | [activity_stream.py](activity_stream.py) |
+| Task Fields | [task_fields.scm](task_fields.scm) | [task_fields.py](task_fields.py) |
 | Writing Data | [write_task.scm](write_task.scm) | [write_task.py](write_task.py) |
+| Task Lifecycle | [task_lifecycle.scm](task_lifecycle.scm) | [task_lifecycle.py](task_lifecycle.py) |
+| Assignees | [assignees.scm](assignees.scm) | [assignees.py](assignees.py) |
 | Batch Writes | [batch_tasks.scm](batch_tasks.scm) | [batch_tasks.py](batch_tasks.py) |
+| Edit Schema | [edit_field.scm](edit_field.scm) | [edit_field.py](edit_field.py) |
+| Attachments | [attachments.scm](attachments.scm) | [attachments.py](attachments.py) |
+| Thumbnails | [thumbnails.scm](thumbnails.scm) | [thumbnails.py](thumbnails.py) |
 
 The Scheme examples use `(prefix (ocotillo shotgun) sg:)` so you can see
 which calls come from Shotgun. In Basic Usage, `sg:find` queries Shotgun
@@ -113,10 +125,10 @@ and `find` from `(scheme list)` looks up the selected task locally.
 Each example imports a ready-to-use `sg` client. The Scheme library
 [`(shotgun-demo)`](shotgun-demo.sld) and Python module
 [`demo_client`](demo_client.py) handle connection setup, offline data and
-the delay for background reads. The client always keeps writes local.
+the delay for background reads. [demo_data.py](demo_data.py) supplies the offline responses. The client always keeps writes local.
 
 Run any example on its own from this directory. Both languages default to
-offline data. Append `--live` to either read example to query ShotGrid.
+offline data. Append `--live` to a read example to query ShotGrid.
 
 ```sh
 uv run --no-env-file ocotillo tasks.scm
@@ -201,44 +213,36 @@ uv run --no-env-file ocotillo batch_tasks.scm
 uv run --no-env-file python batch_tasks.py
 ```
 
-## Bounds and limitations
+## More examples to try
 
-- Each query reads at most 20 Tasks per request. **Basic Usage** sorts by
-  most recently updated first, with ID as a tie-breaker. **Async/Await**
-  requests only IDs. Each tab runs one read at a time. The app uses no
-  pagination and persists no records to disk.
-- Live queries select standard Task fields. Adapt the field list and display
-  expressions together if your site uses a different schema.
-- Both read examples use the default ShotGrid client settings and assume a
-  successful query. A slow request in **Basic Usage** pauses the UI until
-  it returns.
+- **Task Pages** returns five records at a time. Change the page, then click
+  **Load page**. With sample data, excluding archived projects removes
+  Night Signal. Retired records have their own pages.
+- **Latest Versions** compares the six recent sample Versions with the three
+  that remain after the `LATEST` preset keeps one per Shot.
+- **Text Search** searches Assets and in-progress Tasks. Search for
+  `Layout` and then `Lighting`. The latter matches the rig but excludes the
+  review Task because of its status.
+- **Summaries** counts all 32 sample Tasks and groups them by Project and
+  status in one call.
+- **Note Threads** shows the Note, Attachment and Reply for ID 123 or 124.
+  **Activity Stream** shows the latest ten events for Project 1 or 2.
+- **Task Fields** shows the names, labels and data types returned by the site.
+  In **Edit Schema**, rename a local field and watch its internal name stay the same.
+- **Task Lifecycle** requests a name and status on create, then retires
+  and revives the same Task. **Assignees** changes one link at a time.
+- **Attachments** uploads [review.txt](review.txt) into memory. Download it
+  to see its contents. **Thumbnails** uploads the Ocotillo logo once, then
+  shares the same image between a Version and a Shot.
 
-## Validation (offline, no credentials needed)
+The examples assume a successful request. Only **Async/Await** runs its
+query in the background. Offline responses cover the calls shown here.
+Local edits reset when the app closes and leave the read examples unchanged.
 
-```sh
-uv lock --check
-uv sync --locked --check
-QT_QPA_PLATFORM=offscreen uv run --no-env-file --frozen --no-sync ocotillo test_demo.scm
-QT_QPA_PLATFORM=offscreen uv run --no-env-file --frozen --no-sync ocotillo main.scm --check
-QT_QPA_PLATFORM=offscreen uv run --no-env-file --frozen --no-sync ocotillo main.scm --smoke
-QT_QPA_PLATFORM=offscreen uv run --no-env-file --frozen --no-sync ocotillo main.scm --dev --smoke
-```
+## Validation
 
-The `--no-env-file` flag prevents uv from loading dotenv values. The checks
-run with generated data and make zero live requests.
-
-`test_demo.scm` checks field formatting, both local write examples and both read queries.
-`--check` loads the queries from Basic Usage and Async/Await and verifies
-their fields, filters, limits and offline results. `--smoke` clicks the
-full-width query button, compares all eight code panes with the source files,
-and checks that selection survives sorting and refreshing. It also checks that the window starts
-maximized, clicks the counter while the query is pending, and verifies
-that the task count updates without resetting the counter. It checks that
-the sample status changes only on save and survives a tab switch. It also runs
-the batch and checks all three results after switching tabs.
-
-For the normal credential-free interactive demo (offline by default):
-
-```sh
-uv run --no-env-file ocotillo main.scm
-```
+Run `make test-demo` from the repository root. It checks the Scheme examples,
+clicks through the new standalone Python programs and runs the viewer in
+normal and development mode with Qt offscreen. The tests compare all 32
+source panes with their files and check interactions on all 16 tabs.
+No credentials are needed.

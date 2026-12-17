@@ -8,6 +8,7 @@ test:
 test-demo: export QT_QPA_PLATFORM = offscreen
 test-demo:
 	cd demo && uv run --locked --no-env-file ocotillo test_demo.scm
+	cd demo && uv run --locked --no-env-file python test_examples.py
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --check
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --smoke
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --dev --smoke
