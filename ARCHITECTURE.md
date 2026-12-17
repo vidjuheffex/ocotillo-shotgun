@@ -7,9 +7,9 @@
 ```text
 Scheme application or embedded Ocotillo session
     |
-    |  query + select + optional where, order, limit
+    |  query + select + optional filter, sort, paging and visibility clauses
     v
-Tagged Scheme lists
+Private query record containing tagged Scheme clauses
     |
     |  compile-query / compile-filter
     v
@@ -72,8 +72,51 @@ Treat the exported compiler's output as a compatibility surface. The [demo](demo
 | `fields` | Python list of selected field names in caller order |
 | `order`, `limit` | Sort specifications and count, defaulting to `[]` and `0` |
 | `order-specified?`, `limit-specified?` | Whether each keyword belongs in the Python call |
+| `page` | One-based page number, present only with an explicit page and positive limit |
+| `retired_only`, `include_archived_projects` | Optional SDK booleans. Key presence distinguishes explicit false from omission |
+| `additional_filter_presets` | Ordered SDK dictionaries, one per supplied preset. Omitted if there are none |
 
-When both options are omitted, `find` passes exactly three positional arguments. Explicit `(limit 0)` forwards `limit=0`, which allows unbounded reads in the locked SDK. Preserve this distinction for injected clients. Keep the SDK's row order and propagate upstream exceptions.
+When all options are omitted, `find` passes exactly three positional arguments. Explicit `(limit 0)` forwards `limit=0`, which allows unbounded reads in the locked SDK. Preserve this distinction for injected clients. Keep the SDK's row order and propagate upstream exceptions.
+
+### Text search
+
+The two-argument `where` macro associates a type with a reusable filter
+expression. `text-search` is an ordinary procedure. It compiles each type's
+filter independently and sends one `text_search` call. Bare types receive
+empty filter lists. Duplicate types are rejected before one could overwrite
+another. Project entities are checked against the client site before
+conversion to IDs. An explicit empty scope is rejected because the SDK
+interprets an empty ID list as a site-wide search.
+
+Only `matches` passes through the ordinary entity decoder. Search-specific
+field names, linked display information and server ordering are preserved
+without fetching the underlying records.
+
+### Notes and activity
+
+[shotgun-activity.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-activity.scm)
+compiles one `fields` clause per type into the SDK's `entity_fields`
+dictionary. Unspecified options stay out of the call. Only activity reads
+accept `min-id`, `max-id` and `limit`. Each read makes one SDK call.
+
+Thread entries use the ordinary entity decoder. Activity streams and
+updates have separate callable classes because an update ID identifies
+an event. Both use the same missing-key behavior as summaries. Linked
+entities inherit the client site, and the decoder preserves server order.
+
+### Summary queries
+
+An aggregate selection identifies a summary query. Its compiled dictionary
+shares `entity`, `filters` and optional `include_archived_projects` with
+ordinary reads. It contains `summary_fields` and, when requested, `grouping`
+in place of row selection, sort and paging options. The query checks for
+duplicate source fields and output names before calling the client.
+
+`summarize` calls the SDK once. The decoder uses the selection to map
+source names to aliases in the totals and recursively in each group. Group
+labels, values and children live outside the callable field table, so these
+names are available as aliases. Group values use the same conversion as
+ordinary fields, including site-aware linked entities.
 
 ### Entity representation
 
@@ -89,18 +132,39 @@ Use `dict->entity` to apply the same conversion to a single Python record withou
 
 The client supplies its site through `config.server`. A missing server gives the record site `#f`, which compares equal only to another unknown site. The compiler emits only type and ID for filter values, so the caller is responsible for using links on the correct site.
 
+### Target arguments for new SDK methods
+
+Check each parameter independently, including optional scopes and batch
+requests. Use the same forms for a read and a write to the same target.
+
+| Parameter | Scheme inputs | Existing examples |
+| --- | --- | --- |
+| One fixed entity type | ID or matching entity via `known-target` | Note threads, Attachment downloads, Project scopes in schema and text search |
+| Multiple possible entity types | Type and ID or an entity via `with-target` | Activity, writes, batch requests, uploads and thumbnail sources |
+| Mixed links or untyped field values | Explicit entities for links, ordinary numbers for numeric data | Write values, predicates and thumbnail target lists |
+
+Normalize locally. Never fetch a record to resolve its identity. Keep a
+supplied record through site validation, especially when a batch defers
+the client choice. Test both forms against the same SDK arguments, and
+check that invalid IDs, wrong types and foreign targets make zero calls.
+
 ### Single reads and write operations
 
 `find-one` shares the query compiler and option builder with `find`. It passes
-the order when supplied and lets the SDK's `find_one` method impose a limit of
-one. An SDK miss becomes Scheme `#f`. A Python null in a returned entity field
+the supplied order, visibility flags and filter presets and lets the SDK's
+`find_one` method impose a limit of one. It rejects `page` because the SDK
+cannot fetch a specific page with `find_one`. An SDK miss becomes Scheme `#f`. A Python null in a returned entity field
 still remains `None`.
 
 `create!` and `update!` translate field association lists into fresh SDK
 dictionaries. Before invoking a write method, the library checks the target
 and linked entities against the client's known site. It recursively converts
-lists and vectors and reduces linked entities to type and ID. The SDK
-response goes through the same conversion as a read, so an update preserves
+lists and vectors and reduces linked entities to type and ID. A trailing
+`select` on create supplies `return_fields`. For updates, the field converter
+collects `add-links` and `remove-links` modes in a separate
+`multi_entity_update_modes` dictionary. It omits that keyword for ordinary
+replacements. Individual writes and batch requests share these conversions.
+The SDK response goes through the same conversion as a read, so an update preserves
 the previous snapshot and never merges stale fields into the result.
 `delete!` and `revive!` pass the target type and ID and return SDK booleans.
 
@@ -116,6 +180,31 @@ Refreshing a filtered list can change both membership and order. No mutation
 of the original entity is needed, and the library has no Reactive or Qt
 dependency.
 
+### Files and thumbnails
+
+[shotgun-files.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-files.scm)
+converts SDK attachment IDs into site-aware references. The SDK handles
+upload routing, thumbnail processing requests and download transport.
+Sharing validates all entities and builds a fresh target list because
+the SDK removes the first target when uploading a file. Download arguments
+retain an existing attachment URL. Memory downloads convert Python bytes
+to Scheme bytevectors. Disk downloads pass the destination directly to
+the SDK.
+
+### Schema discovery and editing
+
+[shotgun-schema.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-schema.scm)
+is included in the same public library. Schema reads go directly to the SDK.
+Queries and entity writes never trigger schema discovery. The full schema
+closes over the returned dictionaries and constructs fields on demand. Each
+field keeps its site, entity type and internal name separate from the SDK's
+property descriptors. The descriptors retain both values and editability.
+
+Creation uses the internal name assigned by the server. The returned partial
+field can be edited immediately. Updates and deletes check the field's site
+and send its original identity. Project visibility requires an explicit
+Project on update, regardless of the discovery scope.
+
 ### Client construction
 
 1. `(Shotgun ...)` loads the working directory's `.env` at construction time. Process values take precedence over the file. Explicit credentials select one complete mode. An explicit URL or transport setting alone can inherit environment credentials.
@@ -126,12 +215,12 @@ This constructor can perform network I/O before it returns. Compilation requires
 
 ## Proposed internal boundaries
 
-Keep the current import and exports. Start with private helpers in the existing Scheme library. Extract separate libraries only when another consumer needs them or isolated tests justify the extra packaging and macro-import work.
+Extract separate libraries only when another consumer needs them or isolated tests justify the extra packaging and macro-import work.
 
 | Responsibility | Owner | Next change |
 | --- | --- | --- |
 | Syntax, constructors and validation | Scheme query layer | Distinguish an omitted clause from an invalid supplied value. Validate query structure before any client call. |
-| Query representation | Private Scheme helpers | Give the tagged list a constructor and named accessors. Confine positional indexing to those helpers. |
+| Query representation | Private Scheme helpers | Keep clauses keyed by name inside the private query record. |
 | Compilation | Scheme compiler | Keep the public dictionary stable. Translate linked values and nested groups without inspecting client state. |
 | Execution | Scheme `find` and `find-one` | Preserve the positional call for injected clients when the keyword dictionary is empty. |
 | Configuration | Scheme `Shotgun` and Python bridge | Keep precedence in Scheme and SDK initialization details in Python. |

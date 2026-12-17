@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Search · {{ config.site_name }}{% endblock %}
+{% block content %}
+{{ page.content }}
+<label for="mkdocs-search-query">Search for a Scheme identifier or topic</label>
+<input id="mkdocs-search-query" type="search" autofocus placeholder="e.g. sg:note-thread">
+<div id="mkdocs-search-results" aria-live="polite">Loading search index…</div>
+<noscript>Enable JavaScript to search, or browse the library reference.</noscript>
+{% endblock %}
+{% block scripts %}
+<script type="module" src="{{ 'manual-search.js' | url }}"></script>
+{% endblock %}

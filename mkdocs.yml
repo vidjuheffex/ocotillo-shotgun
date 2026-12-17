@@ -1,0 +1,39 @@
+site_name: Ocotillo Shotgun
+site_url: https://vidjuheffex.github.io/ocotillo-shotgun/
+site_dir: web/dist
+repo_url: https://github.com/vidjuheffex/ocotillo-shotgun
+theme:
+  name: null
+  custom_dir: web/doc_theme
+  static_templates: [404.html]
+extra:
+  ocotillo_url: https://vidjuheffex.github.io/ocotillo/docs/
+plugins:
+  - search
+markdown_extensions:
+  - fenced_code
+  - attr_list
+  - tables
+validation:
+  links:
+    anchors: warn
+nav:
+  - Home: index.md
+  - Search: search.md
+  - Using Shotgun:
+      - Getting started: getting-started.md
+      - Authentication: authentication.md
+      - Interactive demo: demo.md
+      - Embedding in Python: embedding.md
+  - Reference:
+      - Queries and filters: queries.md
+      - Entities and links: entities.md
+      - Text search: text-search.md
+      - Summaries and groups: summaries.md
+      - Notes and activity: activity.md
+      - Writes and batches: writes.md
+      - Files and thumbnails: files.md
+      - Schema: schema.md
+  - Development:
+      - Testing and releases: development.md
+      - Credits: credits.md
