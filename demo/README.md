@@ -103,6 +103,10 @@ navigation, the code editor, headings and the surrounding frame.
 | Async/Await | [async_tasks.scm](async_tasks.scm) | [async_tasks.py](async_tasks.py) |
 | Writing Data | [write_task.scm](write_task.scm) | [write_task.py](write_task.py) |
 
+The Scheme examples use `(prefix (ocotillo shotgun) sg:)` so you can see
+which calls come from Shotgun. In Basic Usage, `sg:find` queries Shotgun
+and `find` from `(scheme list)` looks up the selected task locally.
+
 Each example imports a ready-to-use `sg` client. The Scheme library
 [`(shotgun-demo)`](shotgun-demo.sld) and Python module
 [`demo_client`](demo_client.py) handle connection setup, offline data and
@@ -125,13 +129,13 @@ With `--live`, the Python read examples use script credentials from `SHOTGUN_URL
 
 ## Basic Usage
 
-The query filters Tasks with `(where (= sg_status_list "ip"))` and requests
+The query filters Tasks with `(sg:where (= sg_status_list "ip"))` and requests
 up to 20 records, most recently updated first. **Run Query for In Progress Tasks**
-calls `(find sg task-query)` synchronously. The returned list replaces `tasks`.
+calls `(sg:find sg task-query)` synchronously. The returned list replaces `tasks`.
 
 The table binds directly to `(rows tasks)`. Each column reads a named field,
 such as `(task 'content)` or `(task 'sg_status_list)`. The table uses
-`(key entity-id)` so selecting a Task survives sorting and refreshing.
+`(key sg:entity-id)` so selecting a Task survives sorting and refreshing.
 The detail label looks up the selected ID in the current results. If the Task
 disappears after filtering, the selection clears.
 
@@ -139,7 +143,7 @@ The embedded examples inherit colors, fonts and control styling from the
 viewer's `shotgun-demo.qss`. Standalone examples use Qt's default appearance.
 The table keeps its default column widths and row numbers in both cases.
 Basic Usage imports only the client `sg` from `(shotgun-demo)`.
-The example uses `entity-display-name` from `(ocotillo shotgun)` for linked
+The example uses `sg:entity-display-name` from `(ocotillo shotgun)` for linked
 records and assignees. It displays `"—"` when a link has no loaded name or code.
 
 ## Async/Await
@@ -161,12 +165,12 @@ The interactive demo runs Scheme.
 
 ## Writing Data
 
-The Scheme example calls `update!` with a Task and the changed field.
+The Scheme example calls `sg:update!` with a Task and the changed field.
 It assigns the returned entity to the reactive `task` so the label updates.
 The original entity keeps its previous status.
 
 ```scheme
-(set! task (update! sg task `((sg_status_list . ,status))))
+(set! task (sg:update! sg task `((sg_status_list . ,status))))
 ```
 
 Both examples simulate the ShotGrid response in memory, even with `--live`.

@@ -1,4 +1,5 @@
-(import (scheme base) (ocotillo shotgun)
+(import (scheme base)
+        (prefix (ocotillo shotgun) sg:)
         (reactive) (reactive qt)
         (only (shotgun-demo) sg initial-task))
 
@@ -15,6 +16,6 @@
       status)
     (button "Save status"
       (on clicked ()
-        ;; Keep the new Task returned by update!
+        ;; Keep the new Task returned by sg:update!
         (set! task
-          (update! sg task `((sg_status_list . ,status))))))))
+          (sg:update! sg task `((sg_status_list . ,status))))))))

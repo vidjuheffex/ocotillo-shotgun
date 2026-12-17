@@ -1,14 +1,16 @@
-(import (scheme base) (ocotillo shotgun)
+(import (scheme base)
+        (prefix (ocotillo shotgun) sg:)
         (reactive) (reactive qt)
         (only (shotgun-demo) sg))
 
-(define task-query (query 'Task (select 'id) (limit 20)))
+(define task-query
+  (sg:query 'Task (sg:select 'id) (sg:limit 20)))
 (define-reactive tasks '())
 (define-reactive clicks 0)
 (define-reactive loading? #f)
 
 (define (load!)
-  (define pending (async (find sg task-query)))
+  (define pending (async (sg:find sg task-query)))
   ;; Qt can still handle clicks while we wait.
   (set! loading? #t)
   (set! tasks (await pending))

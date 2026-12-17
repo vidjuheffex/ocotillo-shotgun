@@ -2,6 +2,7 @@
 (define-library (demo-source)
   (export source-view read-example-file)
   (import (scheme base) (ocotillo python)
+          (only (srfi 152) string-prefix?)
           (only (ocotillo classes) define-class)
           (only PySide6.QtCore QRegularExpression)
           (only PySide6.QtGui QColor QSyntaxHighlighter)
@@ -18,7 +19,7 @@
     ;; Match positions from Qt are already in the units setFormat expects.
     (define scheme-tokens
       (QRegularExpression
-        ";.*|\"(?:\\\\.|[^\"\\\\])*\"|'[\\w-]+|#[tf]|\\b\\d+\\b|(?<=\\()[^\\s()]+"))
+        ";.*|\"(?:\\\\.|[^\"\\\\])*\"|'[\\w-]+|#[tf]|\\b\\d+\\b|\\bsg:[\\w!?-]*|(?<=\\()[^\\s()]+"))
     (define python-tokens
       (QRegularExpression
         "#.*|f?\"(?:\\\\.|[^\"\\\\])*\"|'[^']*'|\\b\\w+\\b"))
@@ -34,7 +35,8 @@
         ((#\" #\#) literal)
         (else
           (cond ((string->number token) literal)
-                ((member token '("async" "await" "update!")) accent)
+                ((string-prefix? "sg:" token) accent)
+                ((member token '("async" "await")) accent)
                 ((member token '("import" "define" "define-reactive" "define-computed"
                                  "and" "lambda" "cond" "else" "if" "set!" "on"
                                  "guard" "or" "not" "unless")) keyword)
