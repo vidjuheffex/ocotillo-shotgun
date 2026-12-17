@@ -1,12 +1,13 @@
 """Offline tests for Scheme's environment-based ShotGrid connector."""
 
+import datetime
 import json
 import os
 import tempfile
 import socket
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 
 import ocotillo
 import shotgun_api3
@@ -55,7 +56,7 @@ def assert_validation_error(call, *phrases, secrets=()):
         for secret in secrets:
             assert secret not in message, message
     else:
-        raise AssertionError("invalid ShotGrid configuration should be rejected")
+        raise AssertionError("invalid ShotGrid input should be rejected")
 
 
 @contextmanager
@@ -102,7 +103,7 @@ def test_find_passes_empty_filters_to_shotgun_client():
 
         def find(self, *arguments):
             self.arguments = arguments
-            return "stub-result"
+            return [{"type": "Project", "id": 42, "name": "Example"}]
 
     client = RecordingShotgun()
     env = {"__name__": "__main__", "sg": client}
@@ -112,9 +113,13 @@ def test_find_passes_empty_filters_to_shotgun_client():
         (import (scheme base) (ocotillo shotgun))
         (define result
           (find sg (query 'Project (select 'id 'name))))
+        (define valid
+          (and (list? result)
+               (entity=? (car result) (entity 'Project 42))
+               (string=? ((car result) 'name) "Example")))
         """)
     assert client.arguments == ("Project", [], ["id", "name"])
-    assert env["result"] == "stub-result"
+    assert env["valid"] is True
 
 
 def test_find_rejects_empty_computed_predicate_before_calling_client():
@@ -135,6 +140,7 @@ def test_find_rejects_empty_computed_predicate_before_calling_client():
 def test_find_preserves_empty_membership_collection():
     """An empty collection inside a condition still supplies a predicate."""
     client = Mock()
+    client.find.return_value = []
     session = ocotillo.Session({"__name__": "__main__", "sg": client})
     session.run("""
         (import (scheme base) (ocotillo shotgun))
@@ -150,7 +156,7 @@ def test_find_passes_focused_linked_entity_query_as_native_arguments():
 
         def find(self, *arguments):
             self.arguments = arguments
-            return "stub-result"
+            return []
 
     client = RecordingShotgun()
     env = {"__name__": "__main__", "sg": client}
@@ -169,7 +175,8 @@ def test_find_passes_focused_linked_entity_query_as_native_arguments():
         [["project", "is", {"type": "Project", "id": 42}]],
         ["id", "code", "project", "entity"],
     )
-    assert env["result"] == "stub-result"
+    session.run("(define empty (null? result))")
+    assert env["empty"] is True
 
 
 def test_two_query_workflow_filters_versions_by_shots_offline():
@@ -198,10 +205,10 @@ def test_two_query_workflow_filters_versions_by_shots_offline():
                           (select 'id 'code))))
         (define versions
           (find sg (query 'Version
-                          (where (in entity
-                                     (map entity-reference
-                                          (python-list->list shots))))
+                          (where (in entity shots))
                           (select 'id 'code 'entity))))
+        (define shotdicts (list->python-list (map entity->dict shots)))
+        (define versiondicts (list->python-list (map entity->dict versions)))
         """)
 
     assert client.calls == [
@@ -219,11 +226,157 @@ def test_two_query_workflow_filters_versions_by_shots_offline():
             ["id", "code", "entity"],
         ),
     ]
-    assert env["shots"] == [
+    assert env["shotdicts"] == [
         {"type": "Shot", "id": 120, "code": "sh010"},
         {"type": "Shot", "id": 121, "code": "sh020"},
     ]
-    assert env["versions"] == [{"type": "Version", "id": 900, "code": "v001"}]
+    assert env["versiondicts"] == [{"type": "Version", "id": 900, "code": "v001"}]
+
+
+def test_find_reads_links_and_reuses_records_in_filters():
+    """Scheme records support linked reads without importing Python helpers."""
+    client = Mock()
+    client.config.server = "example.invalid"
+    date = datetime.date(2026, 12, 16)
+    metadata = {"type": "custom", "label": "Blue"}
+    task = {
+        "type": "Task", "id": 123, "content": "Animation",
+        "project": {"type": "Project", "id": 42, "name": "Desert Bloom"},
+        "task_assignees": [
+            {"type": "HumanUser", "id": 7, "name": "Alex"},
+            {"type": "HumanUser", "id": 8, "name": "Sam"},
+        ],
+        "due_date": None, "start_date": date, "active": False,
+        "metadata": metadata, "tags": [],
+    }
+    client.find.side_effect = [[task], []]
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define tasks (find sg (query 'Task (select 'content 'project))))
+        (define task (car tasks))
+        (define project (task 'project))
+        (define people (task "task_assignees"))
+        (define valid
+          (and (list? tasks) (entity? task)
+               (eq? 'Task (entity-type task)) (= 123 (entity-id task))
+               (string=? "Desert Bloom" (project 'name))
+               (string=? "example.invalid" (entity-site project))
+               (equal? '(7 8) (map entity-id people))
+               (null? (task 'tags))
+               (entity=? task (entity-reference task))
+               (eq? 'missing ((entity-reference task) 'content 'missing))))
+        (define absent (task 'unknown "fallback"))
+        (define due (task 'due_date "fallback"))
+        (define active (task 'active "fallback"))
+        (define start (task 'start_date))
+        (define metadata (task 'metadata))
+        (define exported (entity->dict task))
+        (define reference (entity->dict (entity-reference task)))
+        (define empty
+          (null? (find sg
+                   (query 'Task (where (and (= project project)
+                                             (in task_assignees people)))
+                          (select 'id) (limit 5)))))
+        """)
+    assert env["valid"] is True and env["empty"] is True
+    assert env["absent"] == "fallback"
+    assert env["due"] is None and env["active"] is False
+    assert env["start"] is date and env["metadata"] is metadata
+    assert env["exported"] == task and env["exported"] is not task
+    assert env["exported"]["project"] is not task["project"]
+    assert env["reference"] == {"type": "Task", "id": 123}
+    assert client.find.call_count == 2
+    client.find.assert_called_with(
+        "Task",
+        [{"filter_operator": "all", "filters": [
+            ["project", "is", {"type": "Project", "id": 42}],
+            ["task_assignees", "in", [
+                {"type": "HumanUser", "id": 7},
+                {"type": "HumanUser", "id": 8},
+            ]],
+        ]}],
+        ["id"], limit=5,
+    )
+    task["content"] = "Changed later"
+    session.run('(define original (task "content"))')
+    assert env["original"] == "Animation"
+    assert_validation_error(lambda: session.run("(task 'unknown)"), "missing entity field")
+    assert_validation_error(lambda: session.run("(task 123)"), "symbol or string")
+    assert_validation_error(lambda: session.run("(task 'id 0 1)"), "at most one default")
+
+
+def test_callable_entities_preserve_shotgrid_field_paths():
+    """A dotted key stays flat even when the linked entity was also selected."""
+    client = Mock()
+    record = {
+        "type": "Task", "id": 42,
+        "entity": {"type": "Shot", "id": 7, "name": "sh010"},
+        "entity.Shot.sg_sequence.Sequence.code": "sq010",
+    }
+    client.find.return_value = [record]
+    env = {"__name__": "__main__", "sg": client}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo python) (ocotillo shotgun))
+        (define task
+          (car (find sg (query 'Task
+                          (where (= project.Project.name "Desert Bloom"))
+                          (select 'entity 'entity.Shot.sg_sequence.Sequence.code)))))
+        (define shot ((task 'entity) 'name))
+        (define sequence (task 'entity.Shot.sg_sequence.Sequence.code))
+        (define exported (entity->dict task))
+        """)
+    assert env["shot"] == "sh010"
+    assert env["sequence"] == "sq010"
+    assert env["exported"] == record
+    client.find.assert_called_once_with(
+        "Task", [["project.Project.name", "is", "Desert Bloom"]],
+        ["entity", "entity.Shot.sg_sequence.Sequence.code"],
+    )
+
+
+def test_entity_identity_uses_site_and_ignores_selected_fields():
+    """Partial reads share identity only within the same site."""
+    clients = [Mock() for _ in range(3)]
+    for client, site, name in zip(clients, ("a.invalid", "a.invalid", "b.invalid"),
+                                  ("name", "code", "name")):
+        client.config.server = site
+        client.find.return_value = [{"type": "Project", "id": 42, name: "Example"}]
+    env = {"__name__": "__main__", "clients": clients}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define (read-project i key)
+          (car (find (vector-ref clients i) (query 'Project (select key)))))
+        (define a (read-project 0 'name))
+        (define valid
+          (and (entity=? a (read-project 1 'code))
+               (not (entity=? a (read-project 2 'name)))
+               (not (entity=? a (entity 'Project 42)))))
+        """)
+    assert env["valid"] is True
+
+
+def test_entity_validation_rejects_invalid_identity_and_query_types():
+    """Malformed identities cannot cross the SDK boundary."""
+    client = Mock()
+    env = {"__name__": "__main__", "sg": client}
+    session = ocotillo.Session(env)
+    session.run("(import (scheme base) (ocotillo shotgun))")
+    for value in ("0", "-1", "1.0", "#t"):
+        assert_validation_error(
+            lambda: session.run(f"(entity 'Task {value})"), "positive exact integer"
+        )
+    assert_validation_error(
+        lambda: session.run("(find sg (query (entity 'Task 1) (select 'id)))"),
+        "entity reference cannot be used as entity type",
+    )
+    client.find.assert_not_called()
+    client.find.return_value = [{"type": "Task", "id": 2.0}]
+    assert_validation_error(
+        lambda: session.run("(find sg (query 'Task (select 'id)))"),
+        "positive exact integer",
+    )
 
 
 def test_find_passes_linked_entity_references_as_native_dicts():
@@ -233,7 +386,7 @@ def test_find_passes_linked_entity_references_as_native_dicts():
 
         def find(self, *arguments):
             self.arguments = arguments
-            return "stub-result"
+            return []
 
     client = RecordingShotgun()
     env = {"__name__": "__main__", "sg": client}
@@ -259,7 +412,8 @@ def test_find_passes_linked_entity_references_as_native_dicts():
         ]}],
         ["id", "project"],
     )
-    assert env["result"] == "stub-result"
+    session.run("(define empty (null? result))")
+    assert env["empty"] is True
 
 
 def test_find_passes_order_and_limit_as_shotgun_keywords():
@@ -276,7 +430,7 @@ def test_find_passes_order_and_limit_as_shotgun_keywords():
                 "filter_operator": filter_operator,
                 "limit": limit,
             }
-            return "stub-result"
+            return []
 
     client = RecordingShotgun()
     env = {"__name__": "__main__", "sg": client}
@@ -303,7 +457,8 @@ def test_find_passes_order_and_limit_as_shotgun_keywords():
         "filter_operator": None,
         "limit": 25,
     }
-    assert env["result"] == "stub-result"
+    session.run("(define empty (null? result))")
+    assert env["empty"] is True
 
 
 def test_find_with_order_and_limit_uses_actual_shotgun_find_offline():
@@ -324,7 +479,7 @@ def test_find_with_order_and_limit_uses_actual_shotgun_find_offline():
         assert verb == "POST"
         assert path == client.config.api_path
         return (200, "OK"), {"content-type": "application/json"}, (
-            '{"results": {"entities": []}}'
+            '{"results": {"entities": [{"type":"Version","id":9,"name":"Scooby"}]}}'
         )
 
     env = {"__name__": "__main__", "sg": client}
@@ -342,7 +497,15 @@ def test_find_with_order_and_limit_uses_actual_shotgun_find_offline():
                            (limit 25))))
             ''')
 
-    assert env["result"] == []
+    session.run("""
+        (define version (car result))
+        (define name (version 'name))
+        (define site (entity-site version))
+        (define exported (entity->dict version))
+        """)
+    assert env["site"] == "example.invalid"
+    assert env["name"] == "Scooby"
+    assert env["exported"] == {"type": "Version", "id": 9, "name": "Scooby"}
     http.assert_called_once()
     payload = json.loads(http.call_args.args[2])
     assert payload == {
@@ -380,7 +543,7 @@ def test_find_without_optional_clauses_uses_legacy_call_shape():
 
         def find(self, *arguments):
             self.arguments = arguments
-            return "stub-result"
+            return []
 
     client = RecordingShotgun()
     env = {"__name__": "__main__", "sg": client}
@@ -392,7 +555,183 @@ def test_find_without_optional_clauses_uses_legacy_call_shape():
           (find sg (query 'Project (select 'id 'name))))
         """)
     assert client.arguments == ("Project", [], ["id", "name"])
-    assert env["result"] == "stub-result"
+    session.run("(define empty (null? result))")
+    assert env["empty"] is True
+
+
+def test_find_one_preserves_order_links_and_returns_false_for_no_match():
+    """A list query can also retrieve its first match or Scheme #f."""
+    client = Mock()
+    client.config.server = "example.invalid"
+    client.find_one.side_effect = [
+        {"type": "Task", "id": 7, "project": {"type": "Project", "id": 42}},
+        None,
+    ]
+    env = {"__name__": "__main__", "sg": client}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define task (find-one sg
+          (query 'Task (where (= sg_status_list "ip")) (select 'project)
+                 (order (desc 'updated_at)) (limit 20))))
+        (define valid (and (= (entity-id task) 7)
+                           (= (entity-id (task 'project)) 42)
+                           (equal? (entity-site (task 'project)) "example.invalid")))
+        (define missing (find-one sg (query 'Task (select 'id))))
+        """)
+    assert env["valid"] is True
+    assert env["missing"] is False
+    assert client.method_calls == [
+        call.find_one("Task", [["sg_status_list", "is", "ip"]], ["project"],
+                      order=[{"field_name": "updated_at", "direction": "desc"}]),
+        call.find_one("Task", [], ["id"]),
+    ]
+
+
+def test_writes_convert_links_and_preserve_server_snapshots():
+    """Only explicit changes go out, and only returned fields come back."""
+    client = Mock()
+    client.config.server = "example.invalid"
+    client.find_one.return_value = {"type": "Project", "id": 42, "name": "Show"}
+    client.create.return_value = {"type": "Task", "id": 7, "content": "Prep"}
+    client.update.return_value = {
+        "type": "Task", "id": 7, "sg_status_list": "fin",
+        "task_assignees": [{"type": "HumanUser", "id": 8, "name": "Ada"}],
+    }
+    due = datetime.date(2026, 12, 20)
+    env = {"__name__": "__main__", "sg": client, "due": due}
+    ocotillo.Session(env).run("""
+        (import (scheme base) (ocotillo python) (ocotillo shotgun))
+        (define project (find-one sg (query 'Project (select 'name))))
+        (define task
+          (create! sg 'Task
+            `((project . ,project) ("content" . ,(string-append "Pr" "ep"))
+              (due_date . ,due))))
+        (define updated
+          (update! sg task
+            `((sg_status_list . "fin") (sg_flag . #f) (due_date . ,None)
+              (task_assignees . ,(list (entity 'HumanUser 8))))))
+        (define valid
+          (and (entity=? task updated) (not (eq? task updated))
+               (equal? (entity-site task) "example.invalid")
+               (equal? (task 'content) "Prep") (not (task 'sg_status_list #f))
+               (not (updated 'content #f)) (equal? (updated 'sg_status_list) "fin")
+               (equal? ((car (updated 'task_assignees)) 'name) "Ada")
+               (equal? (entity-site (car (updated 'task_assignees))) (entity-site task))))
+        """)
+    assert env["valid"] is True
+    assert client.method_calls == [
+        call.find_one("Project", [], ["name"]),
+        call.create("Task", {"project": {"type": "Project", "id": 42},
+                             "content": "Prep", "due_date": due}),
+        call.update("Task", 7, {"sg_status_list": "fin", "sg_flag": False,
+                                "due_date": None, "task_assignees": [{"type": "HumanUser", "id": 8}]}),
+    ]
+
+
+def test_write_validation_precedes_client_calls():
+    """Reject invalid targets, duplicate fields and known site conflicts."""
+    client, other = Mock(), Mock()
+    client.config.server = "a.invalid"
+    other.config.server = "b.invalid"
+    other.find_one.return_value = {"type": "Task", "id": 7}
+    session = ocotillo.Session({"__name__": "__main__", "sg": client, "other": other})
+    session.run("""
+        (import (scheme base) (ocotillo shotgun))
+        (define foreign (find-one other (query 'Task (select 'id))))
+        (define local (entity 'Task 7))
+        """)
+    for expression, message in [
+        ("(create! sg local '())", "entity type"),
+        ("(create! sg 'Task #f)", "association list"),
+        ("(create! sg 'Task '(content))", "field pair"),
+        ("(update! sg local '((id . 9)))", "identity field"),
+        ("(update! sg local '((type . \"Asset\")))", "identity field"),
+        ("(update! sg local '((content . 1) (\"content\" . 2)))", "duplicate field"),
+        ("(update! sg local '((\"\" . 1)))", "field name"),
+        ("(update! sg 7 '((content . 1)))", "expected an entity"),
+        ("(delete! sg #f)", "expected an entity"),
+        ("(revive! sg 'Task)", "expected an entity"),
+        ("(update! sg foreign '((content . 1)))", "different site"),
+        ("(delete! sg foreign)", "different site"),
+        ("(revive! sg foreign)", "different site"),
+        ("(create! sg 'Note (list (cons 'entity foreign)))", "different site"),
+        ("(update! sg local (list (cons 'note_links (list foreign))))", "different site"),
+    ]:
+        assert_validation_error(lambda: session.run(expression), message)
+    assert client.method_calls == []
+
+
+def test_failed_update_propagates_without_retry_or_refresh():
+    """Application code owns error recovery and explicit refreshes."""
+    client = Mock()
+    client.update.side_effect = RuntimeError("simulated write failure")
+    session = ocotillo.Session({"__name__": "__main__", "sg": client})
+    session.run("(import (scheme base) (ocotillo shotgun))")
+    assert_validation_error(
+        lambda: session.run("""(update! sg (entity 'Task 7) '((content . "Prep")))"""),
+        "simulated write failure",
+    )
+    assert client.method_calls == [call.update("Task", 7, {"content": "Prep"})]
+
+
+def test_sdk_write_and_explicit_refresh_offline():
+    """Exercise the SDK through HTTP serialization with a scripted server."""
+    from shotgun_api3.shotgun import ServerCapabilities
+
+    client = shotgun_api3.Shotgun(
+        "https://example.invalid", script_name="test", api_key="fake", connect=False
+    )
+    client._server_caps = ServerCapabilities(
+        client.config.server, {"version": [7, 4, 0], "api_max_entities_per_page": 500}
+    )
+    ref = {"type": "Task", "id": 7}
+    replies = iter([
+        ("create", ref),
+        ("read", {"entities": [dict(ref, sg_status_list="ip")]}),
+        ("update", [dict(ref, sg_status_list="fin")]),
+        ("read", {"entities": []}),
+        ("delete", True),
+        ("revive", False),
+    ])
+    requests = []
+
+    def fake_http(verb, path, body, headers):
+        payload = json.loads(body)
+        method, result = next(replies)
+        assert payload["method_name"] == method
+        requests.append(payload["params"][-1])
+        return (200, "OK"), {"content-type": "application/json"}, json.dumps({"results": result})
+
+    env = {"__name__": "__main__", "sg": client}
+    with patch.object(client, "_make_call", side_effect=fake_http), patch.object(
+        client, "_get_connection", side_effect=AssertionError("live transport forbidden")
+    ):
+        ocotillo.Session(env).run("""
+            (import (scheme base) (ocotillo shotgun))
+            (define created (create! sg "Task" '((sg_status_list . "ip"))))
+            (define in-progress
+              (query 'Task (where (= sg_status_list "ip")) (select 'sg_status_list)
+                     (order (desc 'id)) (limit 20)))
+            (define task (find-one sg in-progress))
+            (define updated (update! sg task '((sg_status_list . "fin"))))
+            (define refreshed (find sg in-progress))
+            (define retired (delete! sg updated))
+            (define restored (revive! sg updated))
+            (define valid
+              (and (entity=? created task) (entity=? task updated)
+                   (not (created 'sg_status_list #f))
+                   (equal? (task 'sg_status_list) "ip")
+                   (equal? (updated 'sg_status_list) "fin")
+                   (null? refreshed) retired (eq? restored #f)))
+            """)
+    assert env["valid"] is True
+    create, single, update, refresh, delete, revive = requests
+    assert create["fields"] == [{"field_name": "sg_status_list", "value": "ip"}]
+    assert single["paging"]["entities_per_page"] == 1
+    assert refresh["paging"]["entities_per_page"] == 20
+    assert single["filters"] == refresh["filters"]
+    assert update == dict(ref, fields=[{"field_name": "sg_status_list", "value": "fin"}])
+    assert delete == revive == ref
 
 
 def test_dotenv_script_auth_without_overriding_process_environment():

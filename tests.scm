@@ -178,6 +178,42 @@
 
 (define shot-record (make-dict "type" "Shot" "id" 120 "code" "sh010"))
 (define shot-reference (entity-reference shot-record))
+(check "references are Scheme records with a symbolic type and exact ID"
+       '(#t #f Shot 120 #f)
+       (list (entity? shot-reference) (entity? shot-record)
+             (entity-type shot-reference) (entity-id shot-reference)
+             (entity-site shot-reference)))
+(check "reference identity includes both type and ID"
+       '(#t #f #f)
+       (list (entity=? shot-reference (entity "Shot" 120))
+             (entity=? shot-reference (entity 'Asset 120))
+             (entity=? shot-reference (entity 'Shot 121))))
+(check "references provide identity fields and omit other data"
+       '(Shot 120 missing)
+       (list (shot-reference "type") (shot-reference 'id)
+             (shot-reference 'code 'missing)))
+
+(define task-data
+  (make-dict "type" "Task" "id" 7 "content" "Animation"
+             "project" (make-dict "type" "Project" "id" 42 "name" "Desert Bloom")
+             "entity.Shot.sg_sequence.Sequence.code" "sq010"
+             "due_date" None "active" #f "tags" (vector)))
+(define task (dict->entity task-data))
+(check "entities and references are callable"
+       '(#t #t #t) (list (entity? task) (procedure? task) (procedure? shot-reference)))
+(check "map projects keys in the requested order"
+       '(7 "Animation" "sq010")
+       (map task '(id content entity.Shot.sg_sequence.Sequence.code)))
+(check "literal dotted paths and local traversal stay separate"
+       '("Desert Bloom" missing missing)
+       (list ((task 'project) 'name) (task 'project.Project.name 'missing)
+             (task 'entity 'missing)))
+(check "only absent fields use the default"
+       '(#t #f () #t)
+       (list (none? (task 'due_date "default")) (task 'active #t)
+             (task 'tags "default") (none? (task "missing" None))))
+(check "Python export round trips links, dotted names and None"
+       task-data (entity->dict task))
 (define shot-reference-query
   (compile-query
    (query 'Version

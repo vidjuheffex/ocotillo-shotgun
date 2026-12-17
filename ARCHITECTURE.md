@@ -1,6 +1,6 @@
 # Architecture of ocotillo-shotgun
 
-**Proposed direction** — Keep `(ocotillo shotgun)` a small, read-focused Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one. The [roadmap](ROADMAP.md) lists the changes needed to make this contract reliable.
+`(ocotillo shotgun)` exposes queries and single-entity writes through one Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one.
 
 ## How a read works today
 
@@ -20,7 +20,11 @@ Python dict containing native lists, dicts and scalar values
 sg.find(entity, filters, fields, **supplied_options)
     |
     v
-Original Python result
+SDK rows (internal)
+    |
+    |  convert rows and linked values
+    v
+Scheme list of callable entities (find)
 ```
 
 The public Scheme library lives in [shotgun.sld](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun.sld). The [package configuration](pyproject.toml) points checkout imports at the source tree and advertises the bundled Scheme directory through `ocotillo.library_sources` for wheel installs. The Python provider has a separate name so it does not shadow the Scheme library.
@@ -69,7 +73,41 @@ Treat the exported compiler's output as a compatibility surface. The sibling rea
 | `order`, `limit` | Sort specifications and count, defaulting to `[]` and `0` |
 | `order-specified?`, `limit-specified?` | Whether each keyword belongs in the Python call |
 
-When both options are omitted, `find` passes exactly three positional arguments. Explicit `(limit 0)` forwards `limit=0`, which allows unbounded reads in the locked SDK. Preserve this distinction for injected clients. Preserve the result object and let upstream exceptions propagate.
+When both options are omitted, `find` passes exactly three positional arguments. Explicit `(limit 0)` forwards `limit=0`, which allows unbounded reads in the locked SDK. Preserve this distinction for injected clients. Keep the SDK's row order and propagate upstream exceptions.
+
+### Entity representation
+
+References made with `entity` and results returned by `find` share the Scheme class `<entity>`. Ocotillo's `define-class` with the Python `object` base makes its Scheme-defined `__call__` method available to procedure calls and `map`. The class and its field table accessor stay inside the library.
+
+`(task key)` reads one literal key. `(task key fallback)` uses the fallback only for an absent key. ShotGrid dotted paths remain single keys. Calling a returned link, as in `((task 'project) 'name)`, reads an already loaded entity. Neither operation fetches data.
+
+Entity identity consists of the SDK server name, symbolic entity type and positive exact ID. A reference carries no extra fields. A read stores the returned fields in a private SRFI 69 hash table. The public API has no setters. Use `entity=?` for identity comparisons across different projections of the same record.
+
+`find` calls the SDK's `find` method once and eagerly converts the result. Nested dictionaries with both identity keys become records with the parent's site, and Python lists become Scheme lists. Other values, including Python dates, nulls and opaque dictionaries, pass through unchanged. The record interface is read-only, although individual field values may still be mutable. Missing fields never cause an implicit query.
+
+Use `dict->entity` to apply the same conversion to a single Python record without a client. Use `entity->dict` at a Python boundary to rebuild a dictionary including all loaded fields. This recursively exports entity links and lists, without retaining the original SDK response or adding site metadata. Opaque values keep their original identity.
+
+The client supplies its site through `config.server`. A missing server gives the record site `#f`, which compares equal only to another unknown site. The compiler emits only type and ID for filter values, so the caller is responsible for using links on the correct site.
+
+### Single reads and writes
+
+`find-one` shares the query compiler and option builder with `find`. It passes
+the order when supplied and lets the SDK's `find_one` method impose a limit of
+one. An SDK miss becomes Scheme `#f`. A Python null in a returned entity field
+still remains `None`.
+
+`create!` and `update!` translate field association lists into fresh SDK
+dictionaries. Before invoking a write method, the library checks the target
+and linked entities against the client's known site. It recursively converts
+lists and vectors and reduces linked entities to type and ID. The SDK
+response goes through the same conversion as a read, so an update preserves
+the previous snapshot and never merges stale fields into the result.
+`delete!` and `revive!` pass the target type and ID and return SDK booleans.
+
+The application owns optimistic display changes, recovery and refreshes.
+Refreshing a filtered list can change both membership and order. No mutation
+of the original entity is needed, and the library has no Reactive or Qt
+dependency.
 
 ### Client construction
 
@@ -88,15 +126,15 @@ Keep the current import and exports. Start with private helpers in the existing 
 | Syntax, constructors and validation | Scheme query layer | Distinguish an omitted clause from an invalid supplied value. Validate query structure before any client call. |
 | Query representation | Private Scheme helpers | Give the tagged list a constructor and named accessors. Confine positional indexing to those helpers. |
 | Compilation | Scheme compiler | Keep the public dictionary stable. Translate linked values and nested groups without inspecting client state. |
-| Execution | Scheme `find` | Build one keyword dictionary from supplied options. Keep the positional-only path when it is empty. |
+| Execution | Scheme `find` and `find-one` | Preserve the positional call for injected clients when the keyword dictionary is empty. |
 | Configuration | Scheme `Shotgun` and Python bridge | Keep precedence in Scheme and SDK initialization details in Python. |
 | Transport | `shotgun_api3` | Delegate request translation, network retries and response parsing to the SDK. |
 
-The application owns client lifetime, background work, row conversion, and relationships across multiple reads. For a Shot-to-Version lookup, the application can skip the second read when there are no Shots. Otherwise it can map the records through `entity-reference` and filter Versions by those links. Keep this policy explicit. A missing predicate must never silently expand the scope of a read.
+The application owns client lifetime, background work, row formatting, and relationships across multiple reads. For a Shot-to-Version lookup, the application can skip the second read when there are no Shots. Otherwise it can pass the Scheme records directly to `in` or convert raw records with `entity-reference`. A missing predicate must never silently expand the scope of a read.
 
 ## How to verify changes
 
 - [tests.scm](tests.scm) checks macro scope and compiled values. Add cases here for syntax and native container shapes.
-- [test_connection.py](test_connection.py) runs embedded sessions with recording clients and intercepts SDK network calls. Test exact arguments, rejected queries with zero calls, return identity, and the outgoing SDK payload here.
+- [test_connection.py](test_connection.py) runs embedded sessions with recording clients and intercepts SDK network calls. Test exact arguments, rejected queries with zero calls, Scheme result conversion, Python export, and the outgoing SDK payload here.
 - Test a built wheel from a directory outside the checkout with no library path override. This catches missing files or discovery metadata that the checkout path can hide.
 - Keep the demo's ordered, limited Task query as a consumer example. The core test suite should run without the demo, Qt, credentials, or a live site.

@@ -1,14 +1,18 @@
 (define-library (ocotillo shotgun)
   (import (scheme base)
-          (scheme list)
           (scheme process-context)
           (ocotillo python)
+          (only (ocotillo classes) define-class)
+          (only builtins object str)
           (rename (only ocotillo_shotgun_provider.client configured_shotgun)
                   (configured_shotgun python-shotgun))
           (only dotenv load_dotenv)
+          (only (srfi 69) make-hash-table hash-table-set! hash-table-ref hash-table-walk)
           (srfi 177))
-  (export where select filter is in all any order asc desc limit query entity entity-reference compile-filter compile-query find
-          Shotgun)
+  (export where select filter is in all any order asc desc limit query
+          entity entity? entity-type entity-id entity-site entity=? entity-reference
+          compile-filter compile-query find find-one dict->entity entity->dict Shotgun
+          create! update! delete! revive!)
   (begin
     ;; Relation shorthand is expanded only inside `where`; ordinary Scheme
     ;; operators remain untouched elsewhere. Values are normal expressions.
@@ -95,7 +99,7 @@
     (define (field-name field)
       (cond ((symbol? field) (symbol->string field))
             ((string? field) field)
-            (else (error "filter field must be a symbol or string" field))))
+            (else (error "field name must be a symbol or string" field))))
 
     ;; ShotGrid simple-filter operators are strings in its API payload.
     (define (is field value)
@@ -104,27 +108,91 @@
     (define (in field values)
       (filter field "in" values))
 
-    ;; A linked ShotGrid entity value is distinct from the entity type passed
-    ;; to query. Keep this as tagged Scheme data until Python conversion, so
-    ;; ordinary query entity symbols remain unambiguous.
-    (define (entity entity-type id)
-      (let ((type-name (cond ((symbol? entity-type) (symbol->string entity-type))
-                             ((string? entity-type) entity-type)
-                             (else (error "entity: type must be a symbol or string")))))
-        (if (or (= (string-length type-name) 0)
-                (not (integer? id))
-                (<= id 0))
-            (error "entity: expected a nonempty type and positive integer id")
-            (list 'shotgrid-entity-reference type-name id))))
+    ;; References and partial reads share an identity. Keep the field table
+    ;; private so callers can use records without importing Python interop.
+    ;; The object base exposes __call__ to Ocotillo's procedure dispatch.
+    ;; A dotted field path is one literal key. Follow local links by calling
+    ;; the returned entity, leaving the second argument for a missing key.
+    (define-class (<entity> server kind identifier data) (object)
+      (constructor make-entity)
+      (predicate entity?)
+      (prefix "entity-")
+      (ivars (public immutable site server)
+             (public immutable type kind)
+             (public immutable id identifier)
+             (public immutable fields data))
+      (methods
+        (__call__ (key . fallback)
+          (define (missing)
+            (if (null? fallback)
+                (error "entity: missing entity field" key)
+                (car fallback)))
+          (when (> (length fallback) 1)
+            (error "entity: expected at most one default"))
+          (let ((name (field-name key)))
+            (cond ((string=? name "type") type)
+                  ((string=? name "id") id)
+                  (fields (hash-table-ref fields name missing))
+                  (else (missing)))))))
 
-    ;; Turn a Python ShotGrid entity record (as returned by find) into the
-    ;; DSL's explicit linked-record reference. Keep access strict: malformed
-    ;; records should fail rather than silently become query values.
+    (define (checked-entity site type id fields)
+      (let ((name (cond ((symbol? type) (symbol->string type))
+                        ((string? type) type)
+                        (else (error "entity: type must be a symbol or string")))))
+        (if (or (string=? name "") (not (exact-integer? id)) (<= id 0))
+            (error "entity: expected a nonempty type and positive exact integer id")
+            (make-entity site (string->symbol name) id fields))))
+
+    (define (entity type id)
+      (checked-entity #f type id #f))
+
+    (define (entity=? left right)
+      (and (equal? (entity-site left) (entity-site right))
+           (eq? (entity-type left) (entity-type right))
+           (= (entity-id left) (entity-id right))))
+
     (define (entity-reference record)
-      ;; dict-ref enforces the required keys; entity validates type and id.
-      (let ((entity-type (dict-ref record "type"))
-            (id (dict-ref record "id")))
-        (entity entity-type id)))
+      (if (entity? record)
+          (make-entity (entity-site record) (entity-type record) (entity-id record) #f)
+          (entity (dict-ref record "type") (dict-ref record "id"))))
+
+    ;; Export all loaded fields for Python consumers. Query filters still
+    ;; serialize only the entity's identity, even for a fully loaded record.
+    (define (entity->dict record)
+      (define (convert value)
+        (cond ((entity? value) (entity->dict value))
+              ((list? value) (list->python-list (map convert value)))
+              (else value)))
+      (let ((result (make-dict "type" (symbol->string (entity-type record))
+                               "id" (entity-id record)))
+            (fields (entity-fields record)))
+        (when fields
+          (hash-table-walk fields
+            (lambda (name value) (dict-set! result name (convert value)))))
+        result))
+
+    (define (dict->entity record)
+      (read-entity #f record))
+
+    ;; Only dictionaries with both identity keys describe linked records.
+    ;; Opaque values such as dates and Python None pass through unchanged.
+    (define (read-value site value)
+      (cond ((and (dict? value) (dict-exists? value "type") (dict-exists? value "id"))
+             (read-entity site value))
+            ((vector? value)
+             (map (lambda (item) (read-value site item)) (vector->list value)))
+            (else value)))
+
+    (define (read-entity site record)
+      (let* ((fields (make-hash-table))
+             (result (checked-entity site (dict-ref record "type")
+                                     (dict-ref record "id") fields)))
+        (for-each
+         (lambda (name)
+           (unless (or (string=? name "id") (string=? name "type"))
+             (hash-table-set! fields name (read-value site (dict-ref record name)))))
+         (dict-keys record))
+        result))
 
     (define (all . filters)
       (cons 'all filters))
@@ -201,14 +269,13 @@
     ;; Keep it distinct from a regular condition so compile-query emits [] and
     ;; not a one-element list containing an empty filter list.
 
-    ;; Values in query expressions may themselves be Scheme lists (for
-    ;; example, the value of an `in` filter). Convert them to Python lists,
-    ;; since ShotGrid's Python client expects native Python containers.
+    ;; Linked fields and filters carry identity only, even for a loaded record.
+    (define (python-link record)
+      (make-dict "type" (symbol->string (entity-type record)) "id" (entity-id record)))
+
+    ;; Convert Scheme lists (such as the values of an `in` filter) to SDK lists.
     (define (python-value value)
-      (cond ((and (pair? value)
-                  (eq? (car value) 'shotgrid-entity-reference)
-                  (= (length value) 3))
-             (make-dict "type" (cadr value) "id" (third value)))
+      (cond ((entity? value) (python-link value))
             ((null? value) (list->python-list '()))
             ((pair? value)
              (list->python-list (map python-value value)))
@@ -217,8 +284,7 @@
     ;; Query entity declarations are names (usually symbols), not linked
     ;; entity values. Convert the latter in filter values only.
     (define (query-entity-name value)
-      (if (and (pair? value)
-               (eq? (car value) 'shotgrid-entity-reference))
+      (if (entity? value)
           (error "query: entity reference cannot be used as entity type")
           (if (symbol? value) (symbol->string value) value)))
 
@@ -269,7 +335,7 @@
       '("url" "script_name" "api_key" "login" "password"
         "auth_token" "session_token" "timeout_secs" "max_rpc_attempts"))
 
-    (define (option-name key)
+    (define (key-name key)
       (cond ((symbol? key) (symbol->string key))
             ((string? key) key)
             (else #f)))
@@ -283,7 +349,7 @@
             (if (null? remaining)
                 (reverse result)
                 (let* ((entry (car remaining))
-                       (name (if (pair? entry) (option-name (car entry)) #f)))
+                       (name (if (pair? entry) (key-name (car entry)) #f)))
                   (if (or (not name) (not (member name allowed-shotgun-options)))
                       (error "Shotgun: unknown or malformed option")
                       (if (member name seen)
@@ -405,28 +471,93 @@
             ;; arguments, including the required base_url constructor option.
             (apply/kw python-shotgun (python-keyword-dict options))))))
 
-    ;; `sg` remains explicit so applications can inject an already configured
-    ;; client, including clients using authentication modes other than script auth.
+    (define (client-site sg)
+      (let ((server (attribute-ref/default (attribute-ref/default sg 'config #f)
+                                           'server #f)))
+        (and (string? server) server)))
+
+    ;; Both reads accept the same query. find_one fixes its own limit at one.
+    (define (execute-find sg query-expression one?)
+      (let* ((request (compile-query query-expression))
+             (kind (dict-ref request "entity"))
+             (filters (dict-ref request "filters"))
+             (fields (dict-ref request "fields"))
+             (options (make-dict))
+             (finder (method-ref sg (if one? 'find_one 'find))))
+        (when (dict-ref request "order-specified?")
+          (dict-set! options "order" (dict-ref request "order")))
+        (when (and (not one?) (dict-ref request "limit-specified?"))
+          (dict-set! options "limit" (dict-ref request "limit")))
+        (if (null? (dict-keys options))
+            (finder kind filters fields)
+            (apply/kw finder kind filters fields options))))
+
     (define (find sg query-expression)
-      (let ((compiled (compile-query query-expression))
-            (finder (method-ref sg 'find)))
-        (let ((entity (dict-ref compiled "entity"))
-              (filters (dict-ref compiled "filters"))
-              (fields (dict-ref compiled "fields"))
-              (order-value (dict-ref compiled "order"))
-              (limit-value (dict-ref compiled "limit"))
-              (order-specified? (dict-ref compiled "order-specified?"))
-              (limit-specified? (dict-ref compiled "limit-specified?")))
-          ;; Keep the historical three-positional-argument call when no new
-          ;; clauses are supplied. apply/kw expands the optional mapping into
-          ;; Python keywords without confusing filter_operator positionally.
-          (if (or order-specified? limit-specified?)
-              (apply/kw finder entity filters fields
-                        (cond
-                         ((and order-specified? limit-specified?)
-                          (make-dict "order" order-value "limit" limit-value))
-                         (order-specified? (make-dict "order" order-value))
-                         (else (make-dict "limit" limit-value))))
-              (.find sg entity filters fields)))))
+      (let* ((site (client-site sg))
+             (records (execute-find sg query-expression #f)))
+        (map (lambda (record) (read-entity site record)) (vector->list records))))
+
+    (define (find-one sg query-expression)
+      (let* ((site (client-site sg))
+             (record (execute-find sg query-expression #t)))
+        (and (not (none? record)) (read-entity site record))))
+
+    ;; Bare references have no site. Check both targets and linked records
+    ;; before discarding their site and loaded fields at the SDK boundary.
+    (define (check-write-entity site record)
+      (unless (entity? record)
+        (error "Shotgun write: expected an entity"))
+      (when (and site (entity-site record) (not (equal? site (entity-site record))))
+        (error "Shotgun write: entity belongs to a different site")))
+
+    (define (write-data site fields)
+      (define (convert value)
+        (cond ((entity? value)
+               (check-write-entity site value)
+               (python-link value))
+              ((vector? value) (convert (vector->list value)))
+              ((list? value) (list->python-list (map convert value)))
+              ((pair? value) (error "Shotgun write: expected a proper list"))
+              ((string? value) (str value))
+              (else value)))
+      (unless (list? fields)
+        (error "Shotgun write: expected a field association list"))
+      (let ((data (make-dict)))
+        (for-each
+          (lambda (entry)
+            (unless (pair? entry) (error "Shotgun write: expected a field pair"))
+            (let ((name (key-name (car entry))))
+              (unless (nonempty? name)
+                (error "Shotgun write: expected a nonempty field name"))
+              (when (member name '("type" "id"))
+                (error "Shotgun write: cannot write an identity field" name))
+              (when (dict-exists? data name)
+                (error "Shotgun write: duplicate field" name))
+              (dict-set! data name (convert (cdr entry)))))
+          fields)
+        data))
+
+    ;; A write returns the SDK's projection. Do not merge old fields, change
+    ;; the input entity, or issue an implicit read on behalf of the caller.
+    (define (create! sg kind fields)
+      (let ((site (client-site sg)) (name (key-name kind)))
+        (unless (nonempty? name)
+          (error "create!: expected a nonempty entity type"))
+        (read-entity site (.create sg (str name) (write-data site fields)))))
+
+    (define (update! sg record fields)
+      (let ((site (client-site sg)))
+        (check-write-entity site record)
+        (read-entity site
+          (.update sg (symbol->string (entity-type record)) (entity-id record)
+                   (write-data site fields)))))
+
+    (define (delete! sg record)
+      (check-write-entity (client-site sg) record)
+      (.delete sg (symbol->string (entity-type record)) (entity-id record)))
+
+    (define (revive! sg record)
+      (check-write-entity (client-site sg) record)
+      (.revive sg (symbol->string (entity-type record)) (entity-id record)))
   )
 )

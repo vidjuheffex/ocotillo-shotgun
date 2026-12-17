@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "ShotGrid query DSL library for Ocotillo Scheme"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "ocotillo-scheme>=0.14.6",
+    "ocotillo-scheme>=0.14.8",
     "python-dotenv",
     "shotgun-api3",
 ]

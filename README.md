@@ -1,8 +1,8 @@
 # ocotillo-shotgun
 
-Requires **Ocotillo 0.14.6 or later**; Python interop uses `(ocotillo python)`.
+Requires **Ocotillo 0.14.8 or later**. Python interop uses `(ocotillo python)`.
 
-A small ShotGrid query DSL for [Ocotillo Scheme](https://pypi.org/project/ocotillo-scheme/). It builds the native Python arguments expected by `shotgun_api3` and exposes a Scheme constructor for the real `shotgun_api3.Shotgun` client.
+Query and edit ShotGrid entities from [Ocotillo Scheme](https://pypi.org/project/ocotillo-scheme/). The library builds native Python arguments for `shotgun_api3` and exposes a Scheme constructor for the real `shotgun_api3.Shotgun` client.
 
 ## Setup
 
@@ -80,7 +80,7 @@ Offline connection tests exercise real upstream initialization with mocked netwo
 
 ## Query API
 
-Import `(ocotillo shotgun)` and construct an explicit query with `query` and `select`; add `where` when you want to filter. Inside the `where` predicate, `=` means `is`, `!=` means `is_not`, `contains` and `not-contains` map to their matching relations, `in` and `not-in` accept collections, and `<`/`>` mean `less_than`/`greater_than`. `and`/`or` compose nested groups. Field identifiers are treated as field names (not evaluated variables), while value expressions are evaluated normally. These spellings are interpreted only by `where`; Scheme operators outside it retain their normal behavior. The legacy `(is ...)`, `(in ...)`, `(filter ...)`, `(all ...)`, and `(any ...)` constructors remain supported. `filter` remains the generic escape hatch for any ShotGrid simple-filter relation, including relations without shorthand. ShotGrid relations are field-type-specific: confirm that a relation is valid for the field type in your ShotGrid schema. The first argument to `query` declares the entity type to search (for example, `'Version`). A linked entity field uses `(entity 'Type id)` as its filter value; this is a reference to one specific ShotGrid record, not a query declaration. It compiles to the native Python dictionary `{"type": "Type", "id": id}`. The type can be a symbol or string, and the id must be a positive integer. References work directly as `=` values and inside `in` collections:
+Import `(ocotillo shotgun)` and construct an explicit query with `query` and `select`; add `where` when you want to filter. Inside the `where` predicate, `=` means `is`, `!=` means `is_not`, `contains` and `not-contains` map to their matching relations, `in` and `not-in` accept collections, and `<`/`>` mean `less_than`/`greater_than`. `and`/`or` compose nested groups. Field identifiers are treated as field names (not evaluated variables), while value expressions are evaluated normally. These spellings are interpreted only by `where`; Scheme operators outside it retain their normal behavior. The legacy `(is ...)`, `(in ...)`, `(filter ...)`, `(all ...)`, and `(any ...)` constructors remain supported. `filter` remains the generic escape hatch for any ShotGrid simple-filter relation, including relations without shorthand. ShotGrid relations are field-type-specific: confirm that a relation is valid for the field type in your ShotGrid schema. The first argument to `query` declares the entity type to search (for example, `'Version`). A linked entity field uses `(entity 'Type id)` as its filter value; this is a reference to one specific ShotGrid record, not a query declaration. It compiles to the native Python dictionary `{"type": "Type", "id": id}`. The type can be a symbol or string, and the id must be a positive exact integer. References work directly as `=` values and inside `in` collections:
 
 The scoped shorthand syntax looks like ordinary Scheme, but has query meaning only in the body of `where`; elsewhere Scheme's normal operators (including `=`, `and`, `or`, `<`, and `>`) are unchanged:
 
@@ -131,49 +131,6 @@ A focused linked-entity filter can be written directly with `is`. This Scheme qu
              (select 'id 'code 'project 'entity)))
 ```
 
-### Two-query linked-entity workflow
-
-ShotGrid's `find` queries one entity type at a time; this DSL does not provide joins. To fetch Versions linked to a Project's Shots, query the Shots first, then pass their references to a second Versions query. `(entity-reference record)` converts a Python entity record returned by `find` (a dict with `"type"` and `"id"`) into the DSL reference form. Query results stay Python-native; convert the returned Python list only when applying Scheme list operations such as `map`:
-
-```scheme
-(import (scheme base) (ocotillo python) (ocotillo shotgun))
-
-(define shots
-  (find sg
-        (query 'Shot
-               (where (= project (entity 'Project 42)))
-               (select 'id 'code))))
-
-(define versions
-  (find sg
-        (query 'Version
-               (where (in entity
-                          (map entity-reference (python-list->list shots))))
-               (select 'id 'code 'entity))))
-```
-
-**Python equivalent (two API calls; pairing remains client-side):**
-
-```python
-shots = sg.find(
-    "Shot", [["project", "is", {"type": "Project", "id": 42}]], ["id", "code"]
-)
-versions = sg.find(
-    "Version",
-    [["entity", "in", [{"type": "Shot", "id": shot["id"]} for shot in shots]]],
-    ["id", "code", "entity"],
-)
-shots_by_id = {shot["id"]: shot for shot in shots}
-versions_by_shot = {}
-for version in versions:
-    linked_shot = version["entity"]
-    if linked_shot["type"] == "Shot" and linked_shot["id"] in shots_by_id:
-        versions_by_shot.setdefault(linked_shot["id"], []).append(version)
-```
-
-The two calls do not form a join or guarantee ordering between their results. Pairing is a separate client-side operation using the linked record's type and id. If the first query returns no Shots, skip the second call or handle the empty `in` collection according to your application needs. The helper delegates to `(entity type id)`, retaining its nonempty-type and positive-integer-id validation.
-```
-
 **Python equivalent (using an already configured client):**
 
 ```python
@@ -183,6 +140,70 @@ sg.find(
     ["id", "code", "project", "entity"],
 )
 ```
+
+### Callable Scheme entities
+
+**Breaking change.** `find` returns a Scheme list of callable entities in SDK order, or `'()` for no matches. Remove `python-list->list` around results and replace `(dict-ref task "content")` or `(field task 'content)` with `(task 'content)`. The following examples assume a configured `sg`.
+
+```scheme
+(import (scheme base) (ocotillo shotgun))
+
+(define tasks
+  (find sg
+        (query 'Task
+               (where (= project.Project.name "Desert Bloom"))
+               (select 'content 'sg_status_list 'project 'entity.Shot.code)
+               (limit 20))))
+
+(define (task-row task)
+  (map task '(id content sg_status_list)))
+
+(map task-row tasks)
+```
+
+An entity takes a symbol or string and an optional default. A missing key raises an error unless you supply a default. An existing key keeps its value, including `#f`, Python `None`, and the empty list.
+
+```scheme
+(define (task-summary task)
+  (list (task 'content)
+        (task "description" "")
+        (task 'entity.Shot.code "—")))
+```
+
+**Dotted paths and local links.** ShotGrid field hopping uses a literal key such as `entity.Shot.code` in `where`, `select`, and result lookups. Selecting that path alone does not load `entity`. When you select `project` itself and the link is populated, `((task 'project) 'name)` calls the linked Project. The second argument to `(task 'project 'name)` is a fallback value. Neither form issues a network request.
+
+For nullable values, import `None` and `none?` from Ocotillo. Scheme treats `None` as true, so `or` alone will not replace it.
+
+```scheme
+(import (only (ocotillo python) None none?))
+
+(define (project-name task)
+  (let ((project (task 'project None)))
+    (if (none? project) "—" (project 'name "—"))))
+```
+
+- `(entity 'Project 42)` constructs a callable reference. References and read results both satisfy `entity?`. Use `entity-type` and `entity-id` to get the symbolic type and positive exact integer ID.
+- Linked dictionaries with both `"type"` and `"id"` become entities. Lists become Scheme lists. For a populated list of assignees, use `(map entity-id (task 'task_assignees))`.
+- `entity=?` compares site, type, and ID regardless of selected fields. `entity-site` returns the client's configured server name (including an explicit port) or `#f` when unknown. Manual references and entities built from dictionaries have unknown sites. Two unknown sites compare equal, and an unknown site differs from a known site.
+- `(entity-reference task)` retains the entity's identity and drops its extra fields. It also accepts raw Python records. Use `dict->entity` to import a Python record with its fields intact. The SDK receives only type and ID for links in filters, so use records from the target site.
+
+You can reuse a list of returned entities directly in a second query.
+
+```scheme
+(define shots
+  (find sg
+    (query 'Shot (where (= project (entity 'Project 42))) (select 'id))))
+
+(define versions
+  (if (null? shots)
+      '()
+      (find sg
+        (query 'Version (where (in entity shots)) (select 'code 'entity)))))
+```
+
+These are separate reads. Pair results by linked entity identity if needed. Passing an entity into a filter includes only its type and ID. For explicit Python export, `(entity->dict task)` creates a dictionary containing all loaded fields, including nested records and lists. It omits site metadata. See [Python embedding](#python-embedding) for a complete example.
+
+### Ordering and limits
 
 `filter` accepts any ShotGrid simple-filter relation string; `is` and `in` are conveniences for the common relations. `order` accepts one or more `(asc field)` / `(desc field)` sort specifications, and `limit` accepts a nonnegative integer. These clauses can appear alongside `where` and `select` in any order.
 
@@ -214,7 +235,7 @@ sg.find(
 
 This is the native `shotgun_api3.Shotgun.find` call; the Python API takes its filters, fields, ordering, and limit directly, while the Scheme DSL compiles the query to those native arguments.
 
-`find` takes the caller-provided `sg` and a query. It compiles fields and filters to Python-native lists and dictionaries, then delegates to that exact `shotgun_api3.Shotgun` instance's `find` method. Optional `order` and `limit` clauses are passed using the API's corresponding keyword arguments; without them, the existing three-positional-argument call is preserved. Its return value is the ShotGrid API call's result, without wrapping or conversion. A client can be created in Scheme from the environment first:
+`find` takes the caller-provided `sg` and a query. It compiles fields and filters to Python-native lists and dictionaries, then delegates to that exact `shotgun_api3.Shotgun` instance's `find` method. Optional `order` and `limit` clauses are passed using the API's corresponding keyword arguments; without them, the existing three-positional-argument call is preserved. The client must return a list of records containing `type` and `id`.
 
 **Python client setup and equivalent Project queries:**
 
@@ -259,6 +280,73 @@ The Python client must be configured by the caller; unlike Scheme's `(Shotgun)`,
 
 `find` remains explicit about its client, so callers can inject a client configured with other supported auth options or a test double. There is no `find-from-environment` shortcut, avoiding a redundant query entry point.
 
+## Reading one entity and writing changes
+
+`(find-one sg task-query)` returns the first matching entity or `#f`. It uses
+the same filters, selected fields and ordering as `find`. The SDK fixes the
+result limit at one, so you can reuse a query with any list limit.
+
+The following example defines a procedure that marks one Task final and
+returns the refreshed list. Loading the definitions makes no requests.
+Calling the procedure **changes the specified Task on the connected site**.
+
+```scheme
+(import (scheme base) (ocotillo shotgun))
+
+(define in-progress
+  (query 'Task
+    (where (= sg_status_list "ip"))
+    (select 'content 'sg_status_list)
+    (order (desc 'updated_at) (desc 'id))
+    (limit 20)))
+
+(define (mark-final! sg task)
+  (update! sg task '((sg_status_list . "fin")))
+  (find sg in-progress))
+```
+
+The second call is explicit because a final Task no longer belongs in the
+in-progress results. Applications decide when to refresh. If a write succeeds
+and the refresh fails, retry the read separately.
+
+| Procedure | Result |
+| --- | --- |
+| `(create! sg 'Task fields)` | A new entity with the fields the SDK returned, often just type and ID |
+| `(update! sg task fields)` | A new entity with the SDK's response. The original Task keeps its previous values |
+| `(delete! sg task)` | The SDK's boolean indicating whether the record was retired |
+| `(revive! sg task)` | The SDK's boolean indicating whether the record was restored |
+
+For an existing record, pass a returned entity or a reference such as
+`(entity 'Task 42)`. The library takes the type and ID from the target.
+Write only the fields you intend to change, using an association list with
+unique symbol or string keys. The keys `id` and `type` belong to the target.
+
+```scheme
+(import (scheme base) (ocotillo shotgun))
+
+(define (create-task! sg project title assignees)
+  (create! sg 'Task
+    `((project . ,project)
+      (content . ,title)
+      (task_assignees . ,assignees))))
+```
+
+Here `project` is an entity and `assignees` is a list of entities. Each link
+sends only type and ID. Use an empty list to send an empty collection,
+`#f` for a boolean false, and `None` from `(ocotillo python)` for a Python null.
+The library rejects a target or link from a known different site before
+calling the SDK. For references with an unknown site, the caller is
+responsible for choosing the correct client.
+
+Write results can omit fields you previously read. Use `entity=?` to
+compare identity and `find-one` to request a particular set of fields again.
+SDK exceptions propagate to the caller. The library adds no retries or
+automatic refreshes. The SDK retains its configured transport behavior
+and its special handling of thumbnail uploads.
+
+If you also need list operations, `(prefix (scheme list) list-)` keeps
+`list-find` and `list-delete!` separate from the ShotGrid operations.
+
 ## Python embedding
 
 Ocotillo's `Session` can evaluate Scheme source with caller-provided Python globals. Create or obtain the configured ShotGrid client in Python and pass it as `sg`:
@@ -271,12 +359,13 @@ env = {"__name__": "__main__", "sg": sg}
 session = ocotillo.Session(env)
 session.bootstrap()
 session.run("""
-(import (ocotillo shotgun))
-(define result
+(import (scheme base) (ocotillo python) (ocotillo shotgun))
+(define projects
   (find sg
         (query 'Project
                (where (is 'name "Example"))
-               (select 'id 'name)))
+               (select 'id 'name))))
+(define result (list->python-list (map entity->dict projects)))
 """)
-result = env["result"]  # the value returned by sg.find(...)
+result = env["result"]  # Python list of exported project dictionaries
 ```
