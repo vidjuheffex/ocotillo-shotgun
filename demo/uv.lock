@@ -60,35 +60,29 @@ wheels = [
 
 [[package]]
 name = "ocotillo-reactive"
-version = "0.4.0"
-source = { editable = "../../ocotillo-reactive" }
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "ocotillo-scheme" },
 ]
-
-[package.metadata]
-requires-dist = [{ name = "ocotillo-scheme", specifier = ">=0.14.8" }]
-
-[package.metadata.requires-dev]
-dev = [{ name = "ocotillo-reactive-qt", editable = "../../ocotillo-reactive/qt" }]
+sdist = { url = "https://files.pythonhosted.org/packages/eb/dd/8be02aec10f1656bc64348cd861cbfc3c384ccc541306c83e54e5ae526a4/ocotillo_reactive-0.5.0.tar.gz", hash = "sha256:4a9d2c5da71835691865039c8d8a9174b114f2313964b938106fdfb76afd7eae", size = 13525, upload-time = "2026-12-17T17:22:31.52Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/74/bb/ccd83e428fa0058e58e99fd326cf33e7fb71768f4600d17c2f2ab8e1ba2f/ocotillo_reactive-0.5.0-py3-none-any.whl", hash = "sha256:5bd32c0025d0cddd9b3b07d844398536189fb7f17d4790c2a703c5b3c97fe38c", size = 16143, upload-time = "2026-12-17T17:22:30.157Z" },
+]
 
 [[package]]
 name = "ocotillo-reactive-qt"
-version = "0.4.0"
-source = { editable = "../../ocotillo-reactive/qt" }
+version = "0.5.0"
+source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "greenlet" },
     { name = "ocotillo-reactive" },
     { name = "ocotillo-scheme" },
     { name = "pyside6-essentials" },
 ]
-
-[package.metadata]
-requires-dist = [
-    { name = "greenlet", specifier = ">=3.3" },
-    { name = "ocotillo-reactive", editable = "../../ocotillo-reactive" },
-    { name = "ocotillo-scheme", specifier = ">=0.14.8" },
-    { name = "pyside6-essentials", specifier = ">=6.10" },
+sdist = { url = "https://files.pythonhosted.org/packages/9b/1f/bf162cdd7e8944160ab9d748eedf5dd75499db720f59d0d8bf1b4fe3c8b6/ocotillo_reactive_qt-0.5.0.tar.gz", hash = "sha256:c33e056ffb561798ebeffb120475e7eb83c8b1433bf5b8edd4cb841980eb1b37", size = 29071, upload-time = "2026-12-17T17:22:41.926Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/d8/3f/e442ca29e88305375d674275871364c006cbbaa98ef361c4aad5b9b0b0ba/ocotillo_reactive_qt-0.5.0-py3-none-any.whl", hash = "sha256:bfb1881764ac01fb05eb15513766a888c7a5e5d56e1f16d0c0e3290196a0eafa", size = 33862, upload-time = "2026-12-17T17:22:41.169Z" },
 ]
 
 [[package]]
@@ -135,8 +129,8 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ocotillo-reactive", editable = "../../ocotillo-reactive" },
-    { name = "ocotillo-reactive-qt", editable = "../../ocotillo-reactive/qt" },
+    { name = "ocotillo-reactive", specifier = ">=0.5.0" },
+    { name = "ocotillo-reactive-qt", specifier = ">=0.5.0" },
     { name = "ocotillo-scheme", specifier = ">=0.14.8" },
     { name = "ocotillo-shotgun", editable = "../" },
 ]

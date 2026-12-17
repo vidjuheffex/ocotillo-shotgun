@@ -1,35 +1,21 @@
+from demo_client import sg, initial_task
 from PySide6.QtWidgets import (
     QApplication, QComboBox, QLabel, QPushButton,
     QVBoxLayout, QWidget,
 )
 
-
-class SampleShotgun:
-    """Simulate the SDK response without a connection."""
-
-    def update(self, kind, task_id, fields):
-        """Return a new record with the updated fields."""
-        return {"type": kind, "id": task_id, **fields}
-
-
-sg = SampleShotgun()
-task = {"type": "Task", "id": 1029, "sg_status_list": "ip"}
+task = initial_task
 
 app = QApplication([])
 window = QWidget()
 layout = QVBoxLayout(window)
-saved = QLabel()
+saved = QLabel(f"Saved status · {task['sg_status_list']}")
 status = QComboBox()
 status.addItem("In progress", "ip")
 status.addItem("In review", "rev")
 status.addItem("Final", "fin")
+status.setCurrentIndex(status.findData(task["sg_status_list"]))
 save = QPushButton("Save status")
-
-
-def refresh():
-    """Show the saved status and allow pending changes."""
-    saved.setText(f"Saved status · {task['sg_status_list']}")
-    save.setEnabled(status.currentData() != task["sg_status_list"])
 
 
 def save_status():
@@ -39,15 +25,13 @@ def save_status():
         task["type"], task["id"],
         {"sg_status_list": status.currentData()},
     )
-    refresh()
+    saved.setText(f"Saved status · {task['sg_status_list']}")
 
 
-layout.addWidget(QLabel("Task #1029 · Matchmove"))
+layout.addWidget(QLabel(task["content"]))
 layout.addWidget(saved)
 layout.addWidget(status)
 layout.addWidget(save)
-status.currentIndexChanged.connect(refresh)
 save.clicked.connect(save_status)
-refresh()
 window.show()
 app.exec()

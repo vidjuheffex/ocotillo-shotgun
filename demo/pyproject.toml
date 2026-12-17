@@ -7,8 +7,8 @@ requires-python = ">=3.12,<3.15"
 dependencies = [
     "ocotillo-scheme>=0.14.8",
     "ocotillo-shotgun",
-    "ocotillo-reactive>=0.3.0",
-    "ocotillo-reactive-qt>=0.3.0",
+    "ocotillo-reactive>=0.5.0",
+    "ocotillo-reactive-qt>=0.5.0",
 ]
 
 [tool.uv]
@@ -16,15 +16,7 @@ package = false
 
 [tool.uv.sources]
 ocotillo-shotgun = { path = "..", editable = true }
-ocotillo-reactive = { path = "../../ocotillo-reactive", editable = true }
-ocotillo-reactive-qt = { path = "../../ocotillo-reactive/qt", editable = true }
 
-# Editable installs currently need explicit Scheme search paths; wheel entry
-# points are already provided by the libraries (no demo provider is needed).
+# Reactive's wheels register their Scheme libraries automatically.
 [tool.ocotillo]
-library-path = [
-    ".",
-    "../src/ocotillo_shotgun_provider/scheme",
-    "../../ocotillo-reactive/src/ocotillo_reactive/scheme",
-    "../../ocotillo-reactive/qt/src/ocotillo_reactive_qt/scheme",
-]
+library-path = [".", "../src/ocotillo_shotgun_provider/scheme"]

@@ -28,8 +28,7 @@ simulated status updates. It has its own uv project, lockfile and virtual
 environment in `demo/`. Installing `ocotillo-shotgun` alone leaves out
 Reactive and Qt.
 
-The demo currently needs an adjacent `ocotillo-reactive` checkout with
-`async` and `await` in `(reactive qt)`. From the repository root, run
+From the repository root, run
 
 ```sh
 cd demo

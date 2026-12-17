@@ -8,7 +8,7 @@
 
 (define arguments (cdr (command-line)))
 (define dev? (or (and (pair? arguments) (equal? (car arguments) "--dev"))
-                 (equal? (get-environment-variable "SHOTGRID_PULSE_DEV") "1")))
+                 (equal? (get-environment-variable "SHOTGUN_DEMO_DEV") "1")))
 (define forwarded
   (if (and (pair? arguments) (equal? (car arguments) "--dev"))
       (cdr arguments)

@@ -1,25 +1,15 @@
-import os
 from datetime import date
 
-from dotenv import load_dotenv
-from shotgun_api3 import Shotgun
+from demo_client import sg
 from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtWidgets import (
-    QApplication, QLabel, QPushButton, QTableWidget,
+    QApplication, QComboBox, QLabel, QPushButton, QTableWidget,
     QTableWidgetItem, QVBoxLayout, QWidget,
-)
-
-load_dotenv()
-sg = Shotgun(
-    os.environ["SHOTGUN_URL"],
-    script_name=os.environ["SHOTGUN_SCRIPT_NAME"],
-    api_key=os.environ["SHOTGUN_SCRIPT_API_KEY"],
 )
 
 # Request up to 20 tasks, newest updates first.
 task_query = dict(
     entity_type="Task",
-    filters=[],
     fields=[
         "id", "content", "sg_status_list", "project",
         "entity", "task_assignees",
@@ -36,8 +26,7 @@ task_query = dict(
 def text(value):
     """Format links, people and dates."""
     if isinstance(value, dict):
-        name = value.get("name") or value.get("code")
-        return name or "—"
+        return value["name"]
     if isinstance(value, list):
         return ", ".join(map(text, value)) or "—"
     if isinstance(value, date):
@@ -48,6 +37,9 @@ def text(value):
 app = QApplication([])
 window = QWidget()
 layout = QVBoxLayout(window)
+status = QComboBox()
+status.addItem("In progress (ip)", "ip")
+status.addItem("Final (fin)", "fin")
 run = QPushButton("Run query")
 table = QTableWidget(0, 4)
 table.setHorizontalHeaderLabels([
@@ -58,11 +50,11 @@ table.setSelectionMode(QTableWidget.SingleSelection)
 table.setEditTriggers(QTableWidget.NoEditTriggers)
 header = table.horizontalHeader()
 header.setSortIndicator(-1, Qt.AscendingOrder)
-header.setStretchLastSection(True)
 
 detail = QLabel()
 detail.setTextFormat(Qt.PlainText)
 detail.setWordWrap(True)
+layout.addWidget(status)
 layout.addWidget(run)
 layout.addWidget(table)
 layout.addWidget(QLabel("Selected task"))
@@ -84,21 +76,21 @@ def update_detail():
         )
         return
 
-    title = text(task.get("content"))
     detail.setText(
-        f"{title} · Task #{task['id']}\n"
-        f"{text(task.get('project'))} / "
-        f"{text(task.get('entity'))}"
-        f" · Status {text(task.get('sg_status_list'))}\n"
-        f"Assignees {text(task.get('task_assignees'))}"
-        f" · Due {text(task.get('due_date'))}"
-        f" · Updated {text(task.get('updated_at'))}"
+        f"{task['content']} · Task #{task['id']}\n"
+        f"{text(task['project'])} / "
+        f"{text(task['entity'])}"
+        f" · Status {task['sg_status_list']}\n"
+        f"Assignees {text(task['task_assignees'])}"
+        f" · Due {text(task['due_date'])}"
+        f" · Updated {text(task['updated_at'])}"
     )
 
 
 def run_query():
     """Restore the selected Task after a refresh."""
-    tasks = sg.find(**task_query)
+    filters = [["sg_status_list", "is", status.currentData()]]
+    tasks = sg.find(filters=filters, **task_query)
     previous = selected_task()
     restore = None
     fields = (
@@ -112,7 +104,7 @@ def run_query():
         table.setRowCount(len(tasks))
         for row, task in enumerate(tasks):
             for col, key in enumerate(fields):
-                cell = text(task.get(key))
+                cell = text(task[key])
                 item = QTableWidgetItem(cell)
                 table.setItem(row, col, item)
 
