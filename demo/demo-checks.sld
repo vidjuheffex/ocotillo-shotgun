@@ -256,6 +256,7 @@
         (lambda ()
           (guard (condition (else (display "FAIL: showcase Qt smoke test · ") (write condition) (newline) (exit 1)))
             (ensure (.isMaximized (.window panel)))
+            (ensure (not (.isNull (.pixmap (.windowIcon (.window panel)) 64 64))))
             (check-page "basic-page" basic-tab async-tab)
             (check-source basic "tasks")
             (check-source background "async_tasks")

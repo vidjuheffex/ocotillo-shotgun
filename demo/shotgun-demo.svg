@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+     width="1024" height="1024" viewBox="0 0 256 256">
+  <title>Ocotillo at sunset</title>
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#263383"/>
+      <stop offset=".32" stop-color="#7664c8"/>
+      <stop offset=".58" stop-color="#fc8985"/>
+      <stop offset=".84" stop-color="#ffc469"/>
+    </linearGradient>
+    <linearGradient id="sun" x2="0" y2="1">
+      <stop stop-color="#fffbd1"/>
+      <stop offset="1" stop-color="#ffbd46"/>
+    </linearGradient>
+    <linearGradient id="flower" x2="0" y2="1">
+      <stop stop-color="#ffbb4d"/>
+      <stop offset=".45" stop-color="#ff5527"/>
+      <stop offset="1" stop-color="#d91f36"/>
+    </linearGradient>
+    <path id="tile" d="M96 21H160Q197 21 214 33Q235 48 235 88V168Q235 208 214 223Q197 235 160 235H96Q59 235 42 223Q21 208 21 168V88Q21 48 42 33Q59 21 96 21Z"/>
+    <path id="bloom" fill="url(#flower)" d="M0 5Q-11-1-13-16Q-8-15-5-11Q-8-25 0-36Q7-28 5-17Q9-21 13-21Q13-10 6-5L11-7Q8 1 0 5Z"/>
+    <path id="star" fill="#fff9da" d="M0-7Q1-1 6 0Q1 1 0 7Q-1 1-6 0Q-1-1 0-7Z"/>
+  </defs>
+  <use xlink:href="#tile" y="3" fill="#111533" opacity=".14"/>
+  <use xlink:href="#tile" fill="url(#sky)"/>
+  <use xlink:href="#star" x="65" y="55"/>
+  <use xlink:href="#star" x="193" y="54"/>
+  <circle cx="49" cy="70" r="1.5" fill="#fff9da"/>
+  <circle cx="112" cy="46" r="1.5" fill="#fff9da"/>
+  <circle cx="209" cy="67" r="1.5" fill="#fff9da"/>
+  <circle cx="128" cy="144" r="69" fill="url(#sun)"/>
+  <path fill="#cb5462" d="M21 137L44 141L55 158L86 169L128 190L165 170L185 160L191 144L206 143L212 132L235 128V179L128 218L21 187Z"/>
+  <path fill="#713b7a" d="M21 158L47 163L71 182L104 188L141 198L186 174L207 168L220 153L235 151V185L128 226L23 198Q21 188 21 168Z"/>
+  <path fill="#392a60" d="M21 173Q61 179 91 196L122 207Q155 202 187 186L235 170Q235 208 214 223Q197 235 160 235H96Q59 235 42 223Q21 208 21 173Z"/>
+  <g fill="#141935">
+    <path d="M30 209Q75 196 114 209Q140 215 172 202Q202 190 234 184Q232 210 214 223Q197 235 160 235H96Q59 235 42 223Q35 218 30 209Z"/>
+    <path d="M112 217C68 177 78 146 48 112L54 109C86 141 78 167 124 213Z"/>
+    <path d="M119 216C79 154 96 112 82 77L88 75C105 110 88 153 131 213Z"/>
+    <path d="M125 217C110 168 111 101 134 64L141 67C121 107 118 163 138 215Z"/>
+    <path d="M128 214C149 174 134 131 166 94L172 98C144 136 159 178 139 217Z"/>
+    <path d="M133 212C171 188 168 141 202 112L207 117C179 144 182 188 145 216Z"/>
+  </g>
+  <use xlink:href="#bloom" transform="translate(52 111) rotate(-33) scale(.82)"/>
+  <use xlink:href="#bloom" transform="translate(85 77) rotate(-13) scale(.91)"/>
+  <use xlink:href="#bloom" transform="translate(137 66) rotate(21)"/>
+  <use xlink:href="#bloom" transform="translate(169 96) rotate(24) scale(.9)"/>
+  <use xlink:href="#bloom" transform="translate(204 114) rotate(33) scale(.82)"/>
+  <use xlink:href="#tile" fill="none" stroke="#ffffff" stroke-opacity=".22" stroke-width="1.5"/>
+</svg>

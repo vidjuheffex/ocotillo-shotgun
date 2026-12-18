@@ -2,7 +2,8 @@
 (import (scheme base) (scheme process-context) (ocotillo python)
         (reactive) (reactive qt) (only (shotgun-demo) offline?)
         (demo-source) (demo-checks)
-        (only PySide6.QtCore Qt))
+        (only PySide6.QtCore Qt)
+        (only PySide6.QtGui QIcon))
 
 (define (arg? key) (member key (cdr (command-line))))
 
@@ -100,5 +101,6 @@
 
 (if (arg? "--check") (check-query)
     (application
-      (properties (style "Fusion"))
+      (properties (style "Fusion")
+                  (windowIcon (QIcon (demo-path "shotgun-demo.svg"))))
       (build-window)))

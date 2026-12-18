@@ -1,6 +1,6 @@
 ;; Copyable Scheme and Python examples for each demo.
 (define-library (demo-source)
-  (export source-view read-example-file load-example)
+  (export source-view demo-path read-example-file load-example)
   (import (scheme base) (scheme eval) (scheme load) (ocotillo python)
           (only (srfi 152) string-prefix?)
           (only (ocotillo classes) define-class)
@@ -11,14 +11,17 @@
           (only builtins str)
           (only ocotillo_reactive_qt qss_directory))
   (begin
-    ;; Resolve the example beside this library even in the live host.
+    ;; Resolve files beside this library even in the live host.
+    (define (demo-path name)
+      (str (.joinpath (qss_directory) name)))
+
     (define (read-example-file name)
       (.read_text (.joinpath (qss_directory) name) "utf-8"))
 
     ;; Each tab has its own definitions and shares the viewer's Qt libraries.
     (define (load-example name)
       (define env (environment))
-      (load (str (.joinpath (qss_directory) (string-append name ".scm"))) env)
+      (load (demo-path (string-append name ".scm")) env)
       env)
 
     ;; Scan each line once so a semicolon in a string stays in the string.
