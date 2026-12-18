@@ -94,8 +94,8 @@ fields. Restart after changing credentials.
 
 ## Running the examples
 
-The viewer reads each Scheme file once, displays that text and runs the
-same text in its own Ocotillo session. Reactive Qt's `present-ui` lets the
+The viewer displays each Scheme file and loads it into a separate Scheme
+environment. All tabs share the viewer's Qt libraries. Reactive Qt's `present-ui` lets the
 viewer embed the application's widget alongside the source. The viewer owns
 navigation, the code editor, headings and the surrounding frame.
 

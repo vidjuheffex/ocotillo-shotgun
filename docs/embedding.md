@@ -8,19 +8,17 @@ the results back into Python.
 import ocotillo
 
 # `sg` is an existing, caller-configured shotgun_api3.Shotgun instance.
-env = {"__name__": "__main__", "sg": sg}
-session = ocotillo.Session(env)
-session.bootstrap()
-session.run("""
+session = ocotillo.Session()
+session["sg"] = sg
+result = session.eval("""
 (import (scheme base) (ocotillo python) (ocotillo shotgun))
 (define projects
   (find sg
         (query 'Project
                (where (is 'name "Example"))
                (select 'id 'name))))
-(define result (list->python-list (map entity->dict projects)))
+(list->python-list (map entity->dict projects))
 """)
-result = env["result"]  # Python list of exported project dictionaries
 ```
 
 ## Project queries in Python and Scheme

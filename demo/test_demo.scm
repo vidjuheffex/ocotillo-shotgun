@@ -1,5 +1,5 @@
 ;; Run the demo checks without connecting to ShotGrid.
-(import (scheme base) (ocotillo python) (scheme process-context)
+(import (scheme base) (scheme eval) (ocotillo python) (scheme process-context)
         (srfi 64) (shotgun-demo) (demo-checks) (only datetime datetime)
         (only (srfi 152) string-contains)
         (only demo_client DemoClient)
@@ -7,9 +7,9 @@
 (test-begin "shotgun-demo")
 (define runner (test-runner-current))
 
-(define basic (example-session "tasks"))
-(define assignee-names (.evaluate basic 'assignee-names))
-(define details (.evaluate basic 'details))
+(define basic (example-environment "tasks"))
+(define assignee-names (eval 'assignee-names basic))
+(define details (eval 'details basic))
 
 (test-equal "assignees" "Sam" (assignee-names (initial-task 'task_assignees)))
 (test-equal "no assignees" "—" (assignee-names '()))
@@ -35,7 +35,7 @@
 (test-equal "update returns the saved status" "fin" (updated 'sg_status_list))
 (test-equal "the initial task stays unchanged" "ip" (initial-task 'sg_status_list))
 
-(define requests (.evaluate (example-session "batch_tasks") 'requests))
+(define requests (eval 'requests (example-environment "batch_tasks")))
 (define results (batch! local-only requests))
 (test-equal "batch creates a new Task" 1033 (entity-id (car results)))
 (test-equal "batch saves the status" "fin" ((cadr results) 'sg_status_list))

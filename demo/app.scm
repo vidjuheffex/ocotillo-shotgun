@@ -1,6 +1,5 @@
 ;; Host each standalone Scheme application beside its own source.
 (import (scheme base) (scheme process-context) (ocotillo python)
-        (only ocotillo Session)
         (reactive) (reactive qt) (only (shotgun-demo) offline?)
         (demo-source) (demo-checks)
         (only PySide6.QtCore Qt))
@@ -8,14 +7,12 @@
 (define (arg? key) (member key (cdr (command-line))))
 
 (define (example-page name title hint file)
-  (define path (string-append file ".scm"))
-  (define scheme (read-example-file path))
+  (define scheme (read-example-file (string-append file ".scm")))
   (define python (read-example-file (string-append file ".py")))
-  (define session (Session (make-dict "__name__" file)))
   (define view #f)
   ;; Capture the application's widget instead of starting a second event loop.
   (parameterize ((present-ui (lambda (widget) (set! view widget))))
-    (.run session scheme path))
+    (load-example file))
   (let* ((panel (column (properties (class "card") (margins 12)) view))
          (content (row (properties (spacing 20)) (source-view scheme python) panel)))
     (unless (equal? name "basic-page")

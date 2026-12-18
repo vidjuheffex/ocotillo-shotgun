@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The library and Qt demo now require Ocotillo 0.15.0 or later.
+- The demo requires Ocotillo Reactive and Reactive Qt 0.6.0 or later.
+
 ## [0.1.1] - 2026-12-17
 
 ### Added

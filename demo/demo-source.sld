@@ -1,7 +1,7 @@
 ;; Copyable Scheme and Python examples for each demo.
 (define-library (demo-source)
-  (export source-view read-example-file)
-  (import (scheme base) (ocotillo python)
+  (export source-view read-example-file load-example)
+  (import (scheme base) (scheme eval) (scheme load) (ocotillo python)
           (only (srfi 152) string-prefix?)
           (only (ocotillo classes) define-class)
           (only PySide6.QtCore QRegularExpression)
@@ -14,6 +14,12 @@
     ;; Resolve the example beside this library even in the live host.
     (define (read-example-file name)
       (.read_text (.joinpath (qss_directory) name) "utf-8"))
+
+    ;; Each tab has its own definitions and shares the viewer's Qt libraries.
+    (define (load-example name)
+      (define env (environment))
+      (load (str (.joinpath (qss_directory) (string-append name ".scm"))) env)
+      env)
 
     ;; Scan each line once so a semicolon in a string stays in the string.
     ;; Match positions from Qt are already in the units setFormat expects.

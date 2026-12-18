@@ -5,10 +5,10 @@ description = "Shotgun Demo with live reads and simulated writes in Reactive Qt"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
 dependencies = [
-    "ocotillo-scheme>=0.14.9",
+    "ocotillo-scheme>=0.15.0",
     "ocotillo-shotgun",
-    "ocotillo-reactive>=0.5.0",
-    "ocotillo-reactive-qt>=0.5.0",
+    "ocotillo-reactive>=0.6.0",
+    "ocotillo-reactive-qt>=0.6.0",
     "pyside6-addons>=6.10",
 ]
 
