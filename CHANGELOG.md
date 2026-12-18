@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- The library and Qt demo now require Ocotillo 0.15.1 or later so the
+  language server recognizes generated bindings such as `entity-id`.
+
 ## [0.2.0] - 2026-12-18
 
 ### Changed

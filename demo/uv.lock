@@ -87,16 +87,16 @@ wheels = [
 
 [[package]]
 name = "ocotillo-scheme"
-version = "0.15.0"
+version = "0.15.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "idna" },
     { name = "pywhatwgurl" },
     { name = "urllib3" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/b9/8c/aa85dc8f9380777362d3cbf824fcc22661e5f07a8e2d09311c831ad0c4dd/ocotillo_scheme-0.15.0.tar.gz", hash = "sha256:ee19e730957eb387c268b4acbfb1558cc16e760fa3256264b4819786ad608905", size = 623030, upload-time = "2026-12-18T20:47:29.281Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/31/59/e05829ff10c82b0c1cc3cfb1fb0cfae0a7bdeaf5c56227b40e77967d862e/ocotillo_scheme-0.15.1.tar.gz", hash = "sha256:edac6f3a9e1dd39448910ab7497e6dc095891bef29cb449bafbd0f591ca1e7c9", size = 628892, upload-time = "2026-12-18T22:37:04.263Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/dc/37/6f7aba23b88f224465012463daeb9457a7194c48443fda3ce401638c9b78/ocotillo_scheme-0.15.0-py3-none-any.whl", hash = "sha256:36aba9545bfa57690c2ac0d8a12600a53c5716edeae048b674576834980da098", size = 618838, upload-time = "2026-12-18T20:47:28.12Z" },
+    { url = "https://files.pythonhosted.org/packages/53/23/7066ca89b9cecd3508f0b4dec7b53c2068144150de5cab9e5f9ff7cfd9c3/ocotillo_scheme-0.15.1-py3-none-any.whl", hash = "sha256:191fb575345ab7ea4315d0d322c433c7c98daf6989df44e42cf3b9cbd7b963fa", size = 625546, upload-time = "2026-12-18T22:37:03.263Z" },
 ]
 
 [[package]]
@@ -111,7 +111,7 @@ dependencies = [
 
 [package.metadata]
 requires-dist = [
-    { name = "ocotillo-scheme", specifier = ">=0.15.0" },
+    { name = "ocotillo-scheme", specifier = ">=0.15.1" },
     { name = "python-dotenv" },
     { name = "shotgun-api3" },
 ]
@@ -132,7 +132,7 @@ dependencies = [
 requires-dist = [
     { name = "ocotillo-reactive", specifier = ">=0.6.0" },
     { name = "ocotillo-reactive-qt", specifier = ">=0.6.0" },
-    { name = "ocotillo-scheme", specifier = ">=0.15.0" },
+    { name = "ocotillo-scheme", specifier = ">=0.15.1" },
     { name = "ocotillo-shotgun", editable = "../" },
     { name = "pyside6-addons", specifier = ">=6.10" },
 ]
