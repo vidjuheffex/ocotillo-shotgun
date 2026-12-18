@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-18
+
 ### Changed
 
 - The library and Qt demo now require Ocotillo 0.15.1 or later so the
@@ -36,7 +38,8 @@ and [Semantic Versioning](https://semver.org/).
 - Configure script, user or session authentication, timeouts and retries.
 - Compare Scheme and Python examples in a standalone Qt demo with offline sample data.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/vidjuheffex/ocotillo-shotgun/releases/tag/v0.1.0

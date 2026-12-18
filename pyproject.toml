@@ -1,6 +1,6 @@
 [project]
 name = "ocotillo-shotgun"
-version = "0.2.0"
+version = "0.2.1"
 description = "The ShotGrid Python API for Ocotillo Scheme, with an embedded query language and callable records"
 readme = "README.md"
 requires-python = ">=3.12,<3.15"
