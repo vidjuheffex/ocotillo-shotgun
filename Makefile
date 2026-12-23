@@ -14,7 +14,7 @@ test-demo:
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --dev --smoke
 
 docs:
-	uvx --from mkdocs==1.6.1 mkdocs build --strict
+	uv run --locked python web/build_docs.py
 
 dist:
 	uv build

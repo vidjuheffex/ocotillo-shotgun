@@ -9,7 +9,7 @@ commands from the repository root.
 | --- | --- |
 | `make test` | Scheme queries, offline SDK calls and the query compiler example |
 | `make test-demo` | Scheme and Python demo checks and offscreen Qt smoke tests in normal and development mode |
-| `make docs` | Strict MkDocs build in `web/dist` |
+| `make docs` | Generate Scribble API reference and run strict MkDocs build in `web/dist` |
 | `make dist` | Source distribution and wheel in `dist` |
 | `make check-wheel` | Rebuild and run the library checks outside the checkout in a fresh environment |
 
@@ -17,7 +17,7 @@ The tests intercept SDK requests and need no live account. The demo has
 its own lockfile. A wheel installation includes the Scheme library and
 Python client bridge. The demo and Qt stay in the checkout.
 
-For live documentation preview, run `uvx --from mkdocs==1.6.1 mkdocs serve`.
+For live documentation preview, run `uv run --locked python web/build_docs.py --serve`.
 The CI workflow checks Python 3.12, 3.13 and 3.14. On `main`, it publishes
 the manual to Pages after the tests, wheel check and strict build pass.
 
