@@ -4,7 +4,7 @@
 searches all Shots, Character Assets and in-progress Tasks in Project 42.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define characters (sg:where 'Asset (= sg_asset_type "Character")))
