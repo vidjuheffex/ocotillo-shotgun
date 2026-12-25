@@ -13,7 +13,7 @@ This example prints the Project and Task names for the five most recently
 updated Tasks. It gets both names in one request.
 
 ```scheme
-(import (scheme base) (scheme write) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme write) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define tasks

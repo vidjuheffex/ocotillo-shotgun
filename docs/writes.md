@@ -10,7 +10,7 @@ returns the refreshed list. Loading the definitions makes no requests.
 Calling the procedure **changes the specified Task on the connected site**.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define in-progress
   (query 'Task
@@ -43,7 +43,7 @@ Write only the fields you intend to change, using an association list with
 unique symbol or string keys. The keys `id` and `type` belong to the target.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define (create-task! sg project title assignees)
   (create! sg 'Task
@@ -67,7 +67,7 @@ For a multi-entity field, pass one or more entities to `add-links` or
 replaces all links, and an empty list clears the field.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (start-task! sg task alice bob)
   (sg:update! sg task
@@ -105,7 +105,7 @@ and `add-links` or `remove-links` on `update-request`. Only `batch!`
 sends the list to ShotGrid.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (reorganize-tasks! sg project shot task obsolete)
   (define requests

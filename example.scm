@@ -1,7 +1,7 @@
 (import (scheme base)
         (scheme write)
         (ocotillo python)
-        (ocotillo shotgun))
+        (shotgun))
 
 (define (show label value)
   (display label)

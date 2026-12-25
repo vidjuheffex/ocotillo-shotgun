@@ -31,13 +31,13 @@ def scheme_connector(directory=None):
                 with tempfile.TemporaryDirectory() as isolated_directory:
                     os.chdir(isolated_directory)
                     session.eval(f"""
-                        (import (scheme base) (ocotillo shotgun))
+                        (import (scheme base) (shotgun))
                         (define result {expression})
                         """)
             else:
                 os.chdir(directory)
                 session.eval(f"""
-                    (import (scheme base) (ocotillo shotgun))
+                    (import (scheme base) (shotgun))
                     (define result {expression})
                     """)
         finally:
@@ -109,7 +109,7 @@ def test_find_passes_empty_filters_to_shotgun_client():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define result
           (find sg (query 'Project (select 'id 'name))))
         (define valid
@@ -127,7 +127,7 @@ def test_find_rejects_empty_computed_predicate_before_calling_client():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define predicate '())
         """)
     assert_validation_error(
@@ -144,7 +144,7 @@ def test_find_preserves_empty_membership_collection():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (find sg (query 'Task (where (in id '())) (select 'id)))
         """)
     client.find.assert_called_once_with("Task", [["id", "in", []]], ["id"])
@@ -163,7 +163,7 @@ def test_find_passes_focused_linked_entity_query_as_native_arguments():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define result
           (find sg
                 (query 'Version
@@ -197,7 +197,7 @@ def test_two_query_workflow_filters_versions_by_shots_offline():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo python) (ocotillo shotgun))
+        (import (scheme base) (ocotillo python) (shotgun))
         (define shots
           (find sg (query 'Shot
                           (where (= project (entity 'Project 42)))
@@ -252,7 +252,7 @@ def test_find_reads_links_and_reuses_records_in_filters():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define tasks (find sg (query 'Task (select 'content 'project))))
         (define task (car tasks))
         (define project (task 'project))
@@ -326,7 +326,7 @@ def test_callable_entities_preserve_shotgrid_field_paths():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo python) (ocotillo shotgun))
+        (import (scheme base) (ocotillo python) (shotgun))
         (define task
           (car (find sg (query 'Task
                           (where (= project.Project.name "Desert Bloom"))
@@ -354,7 +354,7 @@ def test_entity_identity_uses_site_and_ignores_selected_fields():
     session = ocotillo.Session()
     session["clients"] = clients
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define (read-project i key)
           (car (find (vector-ref clients i) (query 'Project (select key)))))
         (define a (read-project 0 'name))
@@ -371,7 +371,7 @@ def test_entity_validation_rejects_invalid_identity_and_query_types():
     client = Mock()
     session = ocotillo.Session()
     session["sg"] = client
-    session.eval("(import (scheme base) (ocotillo shotgun))")
+    session.eval("(import (scheme base) (shotgun))")
     for value in ("0", "-1", "1.0", "#t"):
         assert_validation_error(
             lambda: session.eval(f"(entity 'Task {value})"), "positive exact integer"
@@ -401,7 +401,7 @@ def test_find_passes_linked_entity_references_as_native_dicts():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define result
           (find sg
                 (query 'Version
@@ -444,7 +444,7 @@ def test_find_passes_order_and_limit_as_shotgun_keywords():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval('''
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define result
           (find sg
                 (query 'Version
@@ -493,7 +493,7 @@ def test_find_with_order_and_limit_uses_actual_shotgun_find_offline():
     session["sg"] = client
     with patch.object(client, "_make_call", side_effect=fake_http) as http:
         session.eval('''
-            (import (scheme base) (ocotillo shotgun))
+            (import (scheme base) (shotgun))
             (define result
               (find sg
                     (query 'Version
@@ -555,7 +555,7 @@ def test_find_without_optional_clauses_uses_legacy_call_shape():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define result
           (find sg (query 'Project (select 'id 'name))))
         """)
@@ -575,7 +575,7 @@ def test_find_one_preserves_order_links_and_returns_false_for_no_match():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define task (find-one sg
           (query 'Task (where (= sg_status_list "ip")) (select 'project)
                  (order (desc 'updated_at)) (limit 20))))
@@ -602,7 +602,7 @@ def test_typed_ids_for_writes_and_batch_requests():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (prefix (ocotillo shotgun) sg:))
+        (import (scheme base) (prefix (shotgun) sg:))
         (define changes '((content . "Review")))
         (sg:update! sg 'Task 7 changes)
         (sg:delete! sg "Note" 8)
@@ -636,7 +636,7 @@ def test_writes_convert_links_and_preserve_server_snapshots():
     session["sg"] = client
     session["due"] = due
     session.eval("""
-        (import (scheme base) (ocotillo python) (ocotillo shotgun))
+        (import (scheme base) (ocotillo python) (shotgun))
         (define project (find-one sg (query 'Project (select 'name))))
         (define task
           (create! sg 'Task
@@ -680,7 +680,7 @@ def test_batch_compiles_mixed_requests_in_one_sdk_call():
     session["link"] = project
     with patch.object(client, "_call_rpc", return_value=replies) as rpc:
         session.eval("""
-            (import (scheme base) (ocotillo python) (ocotillo shotgun))
+            (import (scheme base) (ocotillo python) (shotgun))
             (define task (dict->entity (make-dict "type" "Task" "id" 7 "content" "Prep")))
             (define requests
               (list (create-request 'Task `((project . ,(dict->entity link))))
@@ -721,7 +721,7 @@ def test_batch_checks_all_requests_before_submitting():
     session["sg"] = client
     session["other"] = other
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define foreign (find-one other (query 'Task (select 'id))))
         (define first (create-request "Task" '((content . "Prep"))))
         (define empty (null? (batch! sg '())))
@@ -753,7 +753,7 @@ def test_batch_propagates_failures_without_replaying_requests():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define tasks (list (entity 'Task 2) (entity 'Task 1)))
         """)
     assert_validation_error(
@@ -775,7 +775,7 @@ def test_write_validation_precedes_client_calls():
     session["sg"] = client
     session["other"] = other
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define foreign (find-one other (query 'Task (select 'id))))
         (define local (entity 'Task 7))
         """)
@@ -812,7 +812,7 @@ def test_failed_update_propagates_without_retry_or_refresh():
     client.update.side_effect = RuntimeError("simulated write failure")
     session = ocotillo.Session()
     session["sg"] = client
-    session.eval("(import (scheme base) (ocotillo shotgun))")
+    session.eval("(import (scheme base) (shotgun))")
     assert_validation_error(
         lambda: session.eval("""(update! sg (entity 'Task 7) '((content . "Prep")))"""),
         "simulated write failure",
@@ -863,7 +863,7 @@ def test_sdk_write_and_explicit_refresh_offline():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (ocotillo shotgun))
+            (import (scheme base) (shotgun))
             (define created (create! sg "Task" '((sg_status_list . "ip"))))
             (define in-progress
               (query 'Task (where (= sg_status_list "ip")) (select 'sg_status_list)
@@ -898,7 +898,7 @@ def test_read_options_forward_only_supplied_keywords():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define (versions archived?)
           (query 'Version (select 'code) (limit 0)
                  (retired-only #f) (include-archived-projects archived?)
@@ -922,7 +922,7 @@ def test_invalid_read_options_make_no_requests():
     client = Mock()
     session = ocotillo.Session()
     session["sg"] = client
-    session.eval("(import (scheme base) (ocotillo shotgun))")
+    session.eval("(import (scheme base) (shotgun))")
     for clauses, message in [
         ("(page 1)", "positive limit"),
         ("(limit 0) (page 2)", "positive limit"),
@@ -955,7 +955,7 @@ def test_sdk_paged_read_with_presets():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define versions
               (sg:query 'Version (sg:select 'code)
                 (sg:where (= project (sg:entity 'Project 42)))
@@ -989,7 +989,7 @@ def test_sdk_text_search_with_reusable_clauses():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define (active kind status)
               (sg:where kind
                 (and (= sg_status_list status)
@@ -1057,7 +1057,7 @@ def test_sdk_note_thread_and_activity():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define thread
               (sg:note-thread sg 123
                 (sg:fields 'Note 'subject 'user)
@@ -1103,7 +1103,7 @@ def test_thread_and_activity_default_arguments():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (prefix (ocotillo shotgun) sg:))
+        (import (scheme base) (prefix (shotgun) sg:))
         (define thread (sg:note-thread sg 123))
         (define other (sg:note-thread sg (sg:entity 'Note 123)))
         (define stream (sg:activity-stream sg (sg:entity 'Project 42)))
@@ -1127,7 +1127,7 @@ def test_invalid_targets_and_activity_options_make_no_requests():
     session["sg"] = client
     session["other"] = other
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define foreign (find-one other (query 'Note (select 'id))))
         """)
     for expression, message in [
@@ -1163,7 +1163,7 @@ def test_text_search_defaults_and_empty_matches():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define empty (null? (text-search sg "fox" 'Task "Shot")))
         (define scope (projects (entity 'Project 42)))
         (text-search sg "fox" scope 'Shot)
@@ -1187,7 +1187,7 @@ def test_invalid_text_search_never_broadens_scope():
     session["sg"] = client
     session["other"] = other
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define foreign (find-one other (query 'Project (select 'id))))
         (define local (entity 'Project 42))
         (define filtered (where 'Task (= sg_status_list "ip")))
@@ -1238,7 +1238,7 @@ def test_sdk_summary_totals_and_nested_groups():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (only (ocotillo python) none?) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (only (ocotillo python) none?) (prefix (shotgun) sg:))
             (define report
               (sg:summarize sg
                 (sg:query 'Task
@@ -1295,7 +1295,7 @@ def test_summary_without_grouping_and_aliases_matching_metadata():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define empty (summarize sg (query 'Task (select (count 'id)))))
         (define report
           (summarize sg (query 'Task
@@ -1322,7 +1322,7 @@ def test_invalid_summaries_never_call_the_client():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define selection (select (count 'id)))
         """)
     for clauses, message in [
@@ -1363,7 +1363,7 @@ def test_project_ids_for_schema_reads_and_field_visibility():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (schema sg 42)
         (schema-entities sg 42)
         (schema-fields sg 'Task 42)
@@ -1404,7 +1404,7 @@ def test_schema_discovery_and_local_lookups():
         session["sg"] = client
         session["record"] = dict(project, name="Show")
         session.eval("""
-            (import (scheme base) (only (ocotillo python) none?) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (only (ocotillo python) none?) (prefix (shotgun) sg:))
             (define project (sg:dict->entity record))
             (define entities (sg:schema-entities sg project))
             (define fields (sg:schema-fields sg 'Task project))
@@ -1452,7 +1452,7 @@ def test_global_schema_and_empty_results():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define valid
           (and (null? (schema-entities sg)) (null? (schema-fields sg "Task"))
                (not (schema-field sg 'Task 'missing)) (procedure? (schema sg))))
@@ -1474,7 +1474,7 @@ def test_schema_writes_use_generated_field_identity():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define field
               (sg:create-field! sg 'Task 'list "Review" '((valid_values . ("A" "B")))))
             (define renamed (sg:update-field! sg field '((name . "Review Stage"))))
@@ -1514,7 +1514,7 @@ def test_invalid_schema_arguments_make_no_requests():
     session["sg"] = client
     session["other"] = other
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define project (entity 'Project 42))
         (define local (schema-field sg 'Task 'sg_notes project))
         (define foreign (create-field! other "Task" "text" "Notes"))
@@ -1552,7 +1552,7 @@ def test_file_operations_by_id():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (upload! sg 'Version 7 "clip.mov" '((field_name . sg_uploaded_movie)))
         (upload-thumbnail! sg "Version" 7 "poster.jpg")
         (upload-filmstrip! sg 'Version 7 "strip.jpg")
@@ -1595,7 +1595,7 @@ def test_sdk_uploads_and_thumbnail_sharing():
         session["path"] = str(path)
         session["stamp"] = datetime.datetime(2026, 12, 17, 12, 30)
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define version (sg:entity 'Version 123))
             (define targets (list (sg:entity 'Shot 42) (sg:entity 'Asset 87)))
             (define movie
@@ -1655,7 +1655,7 @@ def test_sdk_attachment_downloads():
         session["sg"] = client
         session["path"] = str(destination)
         session.eval("""
-            (import (scheme base) (ocotillo shotgun))
+            (import (scheme base) (shotgun))
             (define version (find-one sg (query 'Version (select 'sg_uploaded_movie 'sg_file))))
             (define movie (version 'sg_uploaded_movie))
             (define direct (attachment-url sg movie))
@@ -1687,7 +1687,7 @@ def test_file_validation_precedes_transfer():
     session["other"] = other
     session["path"] = "test.jpg"
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define foreign (find-one other (query 'Attachment (select 'id))))
         (define version (entity 'Version 7))
         (define movie (entity 'Attachment 1))
@@ -1721,7 +1721,7 @@ def test_file_methods_preserve_defaults_and_propagate_errors():
     session = ocotillo.Session()
     session["sg"] = client
     session.eval("""
-        (import (scheme base) (ocotillo shotgun))
+        (import (scheme base) (shotgun))
         (define source (entity 'Shot 1))
         (define cleared (share-thumbnail! sg (list (entity 'Version 2)) source))
         """)
@@ -1743,7 +1743,7 @@ def test_sdk_create_selection_and_link_changes():
         session = ocotillo.Session()
         session["sg"] = client
         session.eval("""
-            (import (scheme base) (prefix (ocotillo shotgun) sg:))
+            (import (scheme base) (prefix (shotgun) sg:))
             (define alice (sg:entity 'HumanUser 42))
             (define bob (sg:entity 'HumanUser 43))
             (define fields '((content . "Prep")))
@@ -1981,7 +1981,7 @@ def test_symbol_transport_options_demo_and_normalized_duplicate():
             session = ocotillo.Session()
             with offline_requests():
                 session.eval('''
-                    (import (scheme base) (ocotillo shotgun))
+                    (import (scheme base) (shotgun))
                     (define result (Shotgun '((timeout_secs . 12) (max_rpc_attempts . 1))))
                     ''')
             assert session["result"].config.timeout_secs == 12

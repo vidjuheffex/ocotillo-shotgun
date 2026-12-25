@@ -1,5 +1,5 @@
 (import (scheme base)
-        (prefix (ocotillo shotgun) sg:)
+        (prefix (shotgun) sg:)
         (only (ocotillo python) dot-syntax)
         (only PySide6.QtGui QPixmap)
         (reactive) (reactive qt)

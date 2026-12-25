@@ -2,7 +2,7 @@
 (define-library (demo-checks)
   (export example-environment check-query setup-showcase-smoke)
   (import (scheme base) (scheme write) (ocotillo python)
-          (prefix (ocotillo shotgun) sg:)
+          (prefix (shotgun) sg:)
           (only demo_client DemoClient) (only builtins str)
           (only (srfi 152) string-contains)
           (only (scheme list) find filter)

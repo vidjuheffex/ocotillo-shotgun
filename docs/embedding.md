@@ -11,7 +11,7 @@ import ocotillo
 session = ocotillo.Session()
 session["sg"] = sg
 result = session.eval("""
-(import (scheme base) (ocotillo python) (ocotillo shotgun))
+(import (scheme base) (ocotillo python) (shotgun))
 (define projects
   (find sg
         (query 'Project
@@ -45,7 +45,7 @@ The Python constructor reads the values supplied by the caller.
 The Scheme constructor also loads `.env` from the working directory.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define sg (Shotgun))
 (define projects

@@ -1,4 +1,4 @@
-(define-library (ocotillo shotgun)
+(define-library (shotgun)
   (import (scheme base)
           (scheme process-context)
           (ocotillo python)

@@ -1,6 +1,6 @@
 ;; Focused checks for native Python query arguments. The API call itself is
 ;; covered from Python with a client-shaped test double.
-(import (scheme base) (scheme write) (ocotillo python) (ocotillo shotgun))
+(import (scheme base) (scheme write) (ocotillo python) (shotgun))
 
 (define (third items)
   (car (cdr (cdr items))))

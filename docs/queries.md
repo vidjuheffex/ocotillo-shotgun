@@ -5,14 +5,14 @@ to `query` names the entity type. Choose the fields to return with `select`.
 Omit `where` to include every record of that type.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define sg (Shotgun))
 (define projects (find sg (query 'Project (select 'id 'name))))
 ```
 
 The first example imports the library without a prefix. In examples that use
-`(prefix (ocotillo shotgun) sg:)`, the same procedures are called
+`(prefix (shotgun) sg:)`, the same procedures are called
 `sg:query`, `sg:find` and `sg:select`.
 
 ## Read records with `find` and `find-one`
@@ -148,7 +148,7 @@ This procedure reads one page of retired Tasks from unarchived projects.
 Loading the definition makes no requests.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (retired-tasks sg number)
   (sg:find sg
@@ -171,7 +171,7 @@ Combine `where` with ShotGrid's [filter presets](https://developers.shotgridsoft
 This example retrieves the most recently created Version for each linked entity in a project.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (latest-versions sg project)
   (sg:find sg
@@ -194,7 +194,7 @@ Use `compile-filter` to inspect one condition or `compile-query` to inspect
 the arguments for a complete request. Both work without a client.
 
 ```scheme
-(import (scheme base) (scheme write) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme write) (prefix (shotgun) sg:))
 
 (define active (sg:is 'sg_status_list "ip"))
 (write (sg:compile-filter active))
