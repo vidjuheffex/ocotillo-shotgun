@@ -15,7 +15,7 @@ For example, read the configured Task statuses and pair each label with
 its code. This procedure takes a client and a Project ID or entity.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (task-status-options sg project)
   (define status (sg:schema-field sg 'Task 'sg_status_list project))
@@ -30,7 +30,7 @@ For multiple entity types, load the whole schema once. All lookups after
 `sg:schema` in this example are local.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define schema (sg:schema sg))
@@ -62,7 +62,7 @@ These procedures change the site schema when called. Loading the following
 definitions makes no requests.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (create-notes! sg)
   (sg:create-field! sg 'Task 'text "Department Notes"
