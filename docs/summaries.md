@@ -5,7 +5,7 @@ request. This example counts Tasks by Project and status. It prints the
 overall count and a breakdown for each Project.
 
 ```scheme
-(import (scheme base) (scheme write) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme write) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 
@@ -62,7 +62,7 @@ specific SDK grouping type. For example, this definition groups by project
 and then creation month, newest month first.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (monthly-tasks sg projects)
   (sg:summarize sg
