@@ -6,7 +6,7 @@ a callable result with a list of updates and the IDs at either end of the
 returned range.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define thread (sg:note-thread sg 123))
