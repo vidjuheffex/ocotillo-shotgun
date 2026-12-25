@@ -8,7 +8,7 @@ follow-up query. These examples define procedures so loading them does
 not transfer files.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define (upload-review! sg version path)
   (sg:upload! sg version path
@@ -54,7 +54,7 @@ the download fails. Use a fresh path when preserving the old file matters.
 
 ```scheme
 (import (scheme base) (only (ocotillo python) None)
-        (prefix (ocotillo shotgun) sg:))
+        (prefix (shotgun) sg:))
 
 (define (set-previews! sg version poster-path strip-path)
   (sg:upload-thumbnail! sg version poster-path)
