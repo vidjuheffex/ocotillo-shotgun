@@ -1,5 +1,5 @@
 (import (scheme base)
-        (prefix (ocotillo shotgun) sg:)
+        (prefix (shotgun) sg:)
         (only (scheme list) find)
         (only (srfi 152) string-join)
         (only (ocotillo python) none? dot-syntax)
