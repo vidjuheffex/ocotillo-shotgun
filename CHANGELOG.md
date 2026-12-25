@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- **Breaking:** Import the Scheme library as `(shotgun)` instead of `(ocotillo shotgun)`, consistent with other standalone Ocotillo extensions.
+
 ## [0.2.1] - 2026-12-18
 
 ### Changed
