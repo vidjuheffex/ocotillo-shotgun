@@ -1,5 +1,5 @@
 (import (scheme base)
-        (prefix (ocotillo shotgun) sg:)
+        (prefix (shotgun) sg:)
         (reactive) (reactive qt)
         (only (shotgun-demo) sg initial-task))
 
