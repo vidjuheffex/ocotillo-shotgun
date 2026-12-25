@@ -20,7 +20,7 @@ credentials through your secret store. The client rejects conflicting or
 incomplete credentials before connecting. Validation errors omit the values.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 ```
@@ -32,7 +32,7 @@ may be symbols or strings. The constructor rejects duplicate and unknown
 keys. This example reads the token from the process environment.
 
 ```scheme
-(import (scheme base) (scheme process-context) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme process-context) (prefix (shotgun) sg:))
 
 (define sg
   (sg:Shotgun
@@ -51,7 +51,7 @@ all environment credentials. Omitting `url` still uses `SHOTGUN_URL`.
 Set transport options independently of authentication.
 
 ```scheme
-(import (scheme base) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (prefix (shotgun) sg:))
 
 (define sg
   (sg:Shotgun '((timeout_secs . 12) (max_rpc_attempts . 1))))
