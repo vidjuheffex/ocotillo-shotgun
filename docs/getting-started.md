@@ -2,7 +2,7 @@
 
 Use Python 3.12, 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/).
 The package installs Ocotillo Scheme and the ShotGrid Python client.
-Ocotillo discovers `(ocotillo shotgun)` automatically.
+Ocotillo discovers `(shotgun)` automatically.
 
 ## Try the checkout
 
@@ -29,7 +29,7 @@ Configure [authentication](authentication.md) in the directory where
 you'll run the program. Save this as `tasks.scm`.
 
 ```scheme
-(import (scheme base) (scheme write) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme write) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define task-query

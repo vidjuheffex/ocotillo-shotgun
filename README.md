@@ -29,7 +29,7 @@ for user and session credentials.
 Save this as `tasks.scm` and run `uv run ocotillo tasks.scm`.
 
 ```scheme
-(import (scheme base) (scheme write) (prefix (ocotillo shotgun) sg:))
+(import (scheme base) (scheme write) (prefix (shotgun) sg:))
 
 (define sg (sg:Shotgun))
 (define task-query

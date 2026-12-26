@@ -44,7 +44,7 @@ site plus exactly one authentication mode. Never paste credentials into Scheme,
 source control, screenshots, or error reports. Prefer a dedicated
 least-privilege/read-only account or script.
 
-The real `(ocotillo shotgun)` library accepts these environment **names**:
+The real `(shotgun)` library accepts these environment **names**:
 
 | Setting | Meaning |
 | --- | --- |
@@ -118,7 +118,7 @@ navigation, the code editor, headings and the surrounding frame.
 | Attachments | [attachments.scm](attachments.scm) | [attachments.py](attachments.py) |
 | Thumbnails | [thumbnails.scm](thumbnails.scm) | [thumbnails.py](thumbnails.py) |
 
-The Scheme examples use `(prefix (ocotillo shotgun) sg:)` so you can see
+The Scheme examples use `(prefix (shotgun) sg:)` so you can see
 which calls come from Shotgun. In Basic Usage, `sg:find` queries Shotgun
 and `find` from `(scheme list)` looks up the selected task locally.
 
@@ -158,7 +158,7 @@ The embedded examples inherit colors, fonts and control styling from the
 viewer's `shotgun-demo.qss`. Standalone examples use Qt's default appearance.
 The table keeps its default column widths and row numbers in both cases.
 Basic Usage imports only the client `sg` from `(shotgun-demo)`.
-The example uses `sg:entity-display-name` from `(ocotillo shotgun)` for linked
+The example uses `sg:entity-display-name` from `(shotgun)` for linked
 records and assignees. It displays `"—"` when a link has no loaded name or code.
 
 ## Async/Await

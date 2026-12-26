@@ -3,7 +3,7 @@
 `find` returns a Scheme list of callable entities in SDK order, or `'()` for no matches.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define sg (Shotgun))
 (define tasks

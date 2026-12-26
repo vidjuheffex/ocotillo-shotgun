@@ -3,7 +3,7 @@
         (srfi 64) (shotgun-demo) (demo-checks) (only datetime datetime)
         (only (srfi 152) string-contains)
         (only demo_client DemoClient)
-        (only (ocotillo shotgun) dict->entity entity entity-id update! batch!))
+        (only (shotgun) dict->entity entity entity-id update! batch!))
 (test-begin "shotgun-demo")
 (define runner (test-runner-current))
 

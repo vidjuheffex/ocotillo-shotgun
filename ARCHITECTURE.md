@@ -1,6 +1,6 @@
 # Architecture of ocotillo-shotgun
 
-`(ocotillo shotgun)` exposes queries, individual writes and batch writes through one Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one.
+`(shotgun)` exposes queries, individual writes and batch writes through one Scheme library. A caller can build and inspect a query offline, then run it against a client it owns. A Python host can supply that client, or a Scheme program can construct one.
 
 ## How a read works today
 
@@ -27,7 +27,7 @@ SDK rows (internal)
 Scheme list of callable entities (find)
 ```
 
-The public Scheme library lives in [shotgun.sld](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun.sld). The [package configuration](pyproject.toml) points checkout imports at the source tree and advertises the bundled Scheme directory through `ocotillo.library_sources` for wheel installs. The Python provider has a separate name so it does not shadow the Scheme library.
+The public Scheme library lives in [shotgun.sld](src/ocotillo_shotgun_provider/scheme/shotgun.sld). The [package configuration](pyproject.toml) points checkout imports at the source tree and advertises the bundled Scheme directory through `ocotillo.library_sources` for wheel installs. The Python provider has a separate name so it does not shadow the Scheme library.
 
 ### Query construction and compilation
 
@@ -36,7 +36,7 @@ The public Scheme library lives in [shotgun.sld](src/ocotillo_shotgun_provider/s
 For example, a task list can request a reproducible sort order by using the ID as a tie-breaker.
 
 ```scheme
-(import (scheme base) (ocotillo shotgun))
+(import (scheme base) (shotgun))
 
 (define recent-tasks
   (query 'Task
@@ -94,7 +94,7 @@ without fetching the underlying records.
 
 ### Notes and activity
 
-[shotgun-activity.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-activity.scm)
+[shotgun-activity.scm](src/ocotillo_shotgun_provider/scheme/shotgun-activity.scm)
 compiles one `fields` clause per type into the SDK's `entity_fields`
 dictionary. Unspecified options stay out of the call. Only activity reads
 accept `min-id`, `max-id` and `limit`. Each read makes one SDK call.
@@ -182,7 +182,7 @@ dependency.
 
 ### Files and thumbnails
 
-[shotgun-files.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-files.scm)
+[shotgun-files.scm](src/ocotillo_shotgun_provider/scheme/shotgun-files.scm)
 converts SDK attachment IDs into site-aware references. The SDK handles
 upload routing, thumbnail processing requests and download transport.
 Sharing validates all entities and builds a fresh target list because
@@ -193,7 +193,7 @@ the SDK.
 
 ### Schema discovery and editing
 
-[shotgun-schema.scm](src/ocotillo_shotgun_provider/scheme/ocotillo/shotgun-schema.scm)
+[shotgun-schema.scm](src/ocotillo_shotgun_provider/scheme/shotgun-schema.scm)
 is included in the same public library. Schema reads go directly to the SDK.
 Queries and entity writes never trigger schema discovery. The full schema
 closes over the returned dictionaries and constructs fields on demand. Each

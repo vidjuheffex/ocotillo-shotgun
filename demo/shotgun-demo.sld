@@ -2,7 +2,7 @@
 (define-library (shotgun-demo)
   (export offline? sg initial-task obsolete-task)
   (import (scheme base) (scheme process-context)
-          (only (ocotillo shotgun) dict->entity Shotgun)
+          (only (shotgun) dict->entity Shotgun)
           (only demo_client DemoClient initial_task obsolete_task))
   (begin
     (define (arg? flag) (member flag (cdr (command-line))))

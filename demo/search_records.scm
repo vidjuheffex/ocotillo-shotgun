@@ -1,5 +1,5 @@
 (import (scheme base)
-        (prefix (ocotillo shotgun) sg:)
+        (prefix (shotgun) sg:)
         (only (srfi 152) string-join)
         (reactive) (reactive qt)
         (only (shotgun-demo) sg))
