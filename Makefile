@@ -13,8 +13,18 @@ test-demo:
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --smoke
 	cd demo && uv run --locked --no-env-file ocotillo main.scm --dev --smoke
 
-docs:
-	uv run --locked python web/build_docs.py
+# Pin the documentation tool independently of the runtime until its release.
+DOCS_OCOTILLO ?= uvx --from "ocotillo-scheme @ git+https://github.com/vidjuheffex/ocotillo@6f2050bffc4f2523afd649976e374cbb22ddb2de" ocotillo
+
+.PHONY: reference docs-serve
+reference:
+	$(DOCS_OCOTILLO) docs --source src/ocotillo_shotgun_provider/scheme --output docs/api-reference.md
+
+docs: reference
+	uvx --from mkdocs==1.6.1 mkdocs build --strict
+
+docs-serve: reference
+	uvx --from mkdocs==1.6.1 mkdocs serve --strict
 
 dist:
 	uv build

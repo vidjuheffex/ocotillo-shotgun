@@ -385,7 +385,7 @@
                 (error "summarize: duplicate result name" alias))
               (loop (cdr remaining) (cons source sources) (cons alias aliases)))))))
 
-    ;;> Construct a validated query for an entity type. A @code{select} clause is required.
+    ;;> Construct a validated query for an entity type. A \ref{select} clause is required.
     (define (query entity . clauses)
       (let loop ((remaining clauses) (seen '()))
         (unless (null? remaining)
