@@ -10,3 +10,7 @@ copyright 2026 Julián Herrera. See the [MIT license](assets/ocotillo-LICENSE.tx
 
 The site uses Lexend Deca from Fontsource 5.3.1, copyright 2019 The Lexend
 Project Authors, under the [SIL Open Font License](assets/lexend-deca-LICENSE.txt).
+
+Ocotillo generates the API reference with the Chibi Scribble parser from
+[Chibi-Scheme](https://github.com/ashinn/chibi-scheme/tree/f4e6258c44a49fb58d91386c48f7de05c0dc7fd0/lib/chibi),
+as pinned by Ocotillo. See the [Chibi license](assets/chibi-LICENSE.txt).

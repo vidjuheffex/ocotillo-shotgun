@@ -26,6 +26,7 @@ nav:
       - Interactive demo: demo.md
       - Embedding in Python: embedding.md
   - Reference:
+      - API reference: api-reference.md
       - Queries and filters: queries.md
       - Entities and links: entities.md
       - Text search: text-search.md

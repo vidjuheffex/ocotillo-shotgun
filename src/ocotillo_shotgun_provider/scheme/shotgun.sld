@@ -76,6 +76,7 @@
         ((>) (filter field "greater_than" value))
         (else (error "where: unknown relation shorthand" relation))))
 
+    ;;> Construct a query predicate using relation shorthand. The one-argument form is for queries; the entity-qualified form is for text search.
     (define-syntax where
       (syntax-rules ()
         ((_ predicate) (list 'where (where-filter predicate)))
@@ -84,31 +85,38 @@
     ;; all/any/is and the generic filter constructor remain available as
     ;; ordinary Scheme procedures and as the backwards-compatible escape hatch.
 
+    ;;> Select fields or summary aggregations for a query.
     (define (select . fields)
       (cons 'select fields))
 
     ;; General ShotGrid simple-filter relations, with is/in retained as
     ;; convenient spellings for the common operators.
+    ;;> Construct a simple ShotGrid filter from a field, relation string and value.
     (define (filter field relation value)
       (if (not (string? relation))
           (error "filter relation must be a string" relation)
           (list 'condition (field-key field) relation value)))
 
+    ;;> Construct an ascending sort specification.
     (define (asc field)
       (list 'sort-spec (field-key field) "asc"))
 
+    ;;> Construct a descending sort specification.
     (define (desc field)
       (list 'sort-spec (field-key field) "desc"))
 
+    ;;> Combine sort specifications in their supplied order.
     (define (order . specifications)
       (cons 'order specifications))
 
+    ;;> Set the maximum number of records. Zero means no limit.
     (define (limit count)
       (list 'limit count))
 
     (define (projects . records)
       (cons 'projects records))
 
+    ;;> Select a positive page number; queries using it require a positive limit.
     (define (page number)
       (list 'page number))
 
@@ -191,9 +199,11 @@
       (cons 'group-by (map normalize levels)))
 
     ;; ShotGrid simple-filter operators are strings in its API payload.
+    ;;> Construct an equality filter.
     (define (is field value)
       (filter field "is" value))
 
+    ;;> Construct a membership filter.
     (define (in field values)
       (filter field "in" values))
 
@@ -232,6 +242,7 @@
             (error "entity: expected a nonempty type and positive exact integer id")
             (make-entity site (string->symbol name) id fields))))
 
+    ;;> Construct an unloaded entity reference from its type and positive integer identifier.
     (define (entity type id)
       (checked-entity #f type id #f))
 
@@ -248,11 +259,13 @@
                    (and (eq? (entity-type record) 'Task) (field 'content))))
           (and (pair? fallback) (car fallback))))
 
+    ;;> Compare entity identity, including site, type and identifier.
     (define (entity=? left right)
       (and (equal? (entity-site left) (entity-site right))
            (eq? (entity-type left) (entity-type right))
            (= (entity-id left) (entity-id right))))
 
+    ;;> Return an unloaded reference preserving the entity identity.
     (define (entity-reference record)
       (if (entity? record)
           (make-entity (entity-site record) (entity-type record) (entity-id record) #f)
@@ -260,6 +273,7 @@
 
     ;; Export all loaded fields for Python consumers. Query filters still
     ;; serialize only the entity's identity, even for a fully loaded record.
+    ;;> Convert an entity and its loaded fields to a Python dictionary.
     (define (entity->dict record)
       (define (convert value)
         (cond ((entity? value) (entity->dict value))
@@ -273,6 +287,7 @@
             (lambda (name value) (dict-set! result name (convert value)))))
         result))
 
+    ;;> Convert a Python entity dictionary to a Scheme entity.
     (define (dict->entity record)
       (read-entity #f record))
 
@@ -296,9 +311,11 @@
          (dict-keys record))
         result))
 
+    ;;> Combine filters using logical conjunction.
     (define (all . filters)
       (cons 'all filters))
 
+    ;;> Combine filters using logical disjunction.
     (define (any . filters)
       (cons 'any filters))
 
@@ -368,6 +385,7 @@
                 (error "summarize: duplicate result name" alias))
               (loop (cdr remaining) (cons source sources) (cons alias aliases)))))))
 
+    ;;> Construct a validated query for an entity type. A \ref{select} clause is required.
     (define (query entity . clauses)
       (let loop ((remaining clauses) (seen '()))
         (unless (null? remaining)
@@ -424,6 +442,7 @@
 
     ;; Simple filters are Python lists [field, operator, value]; groups are
     ;; Python dicts containing nested Python filter lists.
+    ;;> Compile a Scheme filter into the Python SDK filter representation.
     (define (compile-filter filter-expression)
       (if (not (pair? filter-expression))
           (error "compile-filter: expected a filter expression" filter-expression)
@@ -489,6 +508,7 @@
           (dict-set! result "grouping" (list->python-list (map compile-group (cdr levels)))))))
 
     ;; Both kinds of query use the same entity, filters and archive flag.
+    ;;> Compile a query into Python SDK arguments without issuing a network request.
     (define (compile-query expression)
       (unless (query? expression)
         (error "compile-query: expected a query" expression))
