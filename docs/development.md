@@ -19,9 +19,10 @@ Python client bridge. The demo and Qt stay in the checkout.
 
 Run `make docs-serve` for live preview. After editing Scheme source, run
 `make reference` to regenerate the [API reference](api-reference.md).
-Put `;;>` comments immediately above definitions. The build uses a pinned
-Ocotillo documentation tool. To use an installed copy with `ocotillo docs`
-offline, run `make reference DOCS_OCOTILLO=ocotillo`.
+Put `;;>` comments immediately above definitions. The reference uses the
+same Ocotillo version as the project. Run `uv lock --upgrade-package ocotillo-scheme`
+to upgrade both, then run `make docs` to verify the manual.
+
 The CI workflow checks Python 3.12, 3.13 and 3.14. On `main`, it publishes
 the manual to Pages after the tests, wheel check and strict build pass.
 
