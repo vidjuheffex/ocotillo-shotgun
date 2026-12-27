@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Support Python 3.15 in Shotgun and its demo with Reactive and Reactive Qt 0.6.5.
+
 ## [0.3.1] - 2026-12-26
 
 ### Changed
