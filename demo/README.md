@@ -21,7 +21,7 @@ the equivalent standalone Python program without resetting the example.
 
 ## Setup
 
-Use Python **3.12–3.14** and [uv](https://docs.astral.sh/uv/).
+Use Python **3.12–3.15** and [uv](https://docs.astral.sh/uv/).
 Run these commands from `ocotillo-shotgun/demo/`.
 
 ```sh

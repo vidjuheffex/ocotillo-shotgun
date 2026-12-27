@@ -1,6 +1,6 @@
 # Getting started
 
-Use Python 3.12, 3.13 or 3.14 and [uv](https://docs.astral.sh/uv/).
+Use Python 3.12, 3.13, 3.14 or 3.15 and [uv](https://docs.astral.sh/uv/).
 The package installs Ocotillo Scheme and the ShotGrid Python client.
 Ocotillo discovers `(shotgun)` automatically.
 

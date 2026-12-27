@@ -1,6 +1,6 @@
 # Testing and releases
 
-Use [uv](https://docs.astral.sh/uv/) with Python 3.12–3.14. Run these
+Use [uv](https://docs.astral.sh/uv/) with Python 3.12–3.15. Run these
 commands from the repository root.
 
 ## Check a change
@@ -23,7 +23,7 @@ Put `;;>` comments immediately above definitions. The reference uses the
 same Ocotillo version as the project. Run `uv lock --upgrade-package ocotillo-scheme`
 to upgrade both, then run `make docs` to verify the manual.
 
-The CI workflow checks Python 3.12, 3.13 and 3.14. On `main`, it publishes
+The CI workflow checks Python 3.12, 3.13, 3.14 and 3.15. On `main`, it publishes
 the manual to Pages after the tests, wheel check and strict build pass.
 
 ## Configure publishing

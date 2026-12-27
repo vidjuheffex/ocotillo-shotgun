@@ -17,7 +17,7 @@ embedded query language and callable records.
 
 ## Install
 
-With Python 3.12–3.14, run `uv add ocotillo-shotgun` in your project.
+With Python 3.12–3.15, run `uv add ocotillo-shotgun` in your project.
 To run the examples from this checkout, use `uv sync --locked`.
 
 ## Find in-progress tasks

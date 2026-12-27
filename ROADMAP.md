@@ -39,7 +39,7 @@ Verified offline with Ocotillo 0.14.9 and shotgun-api3 3.10.5. Live site behavio
 
 1. **Make the checkout reproducible.** Document that an external editable consumer may need an explicit Scheme library path. Verify from a clean checkout and an installed wheel.
 2. **Protect query boundaries.** Extend the recording-client tests to the remaining cases below. Tighten validation in Scheme and document newly rejected inputs. Keep the generic `filter` escape hatch and leave site-specific relation checks to ShotGrid.
-3. **Automate the offline checks.** Run the suites and example on Python 3.12–3.14. Build a wheel, install it into a clean environment, copy only the test scripts and example outside the checkout, and run them again without a library path override. Use placeholder credentials and intercept all SDK traffic.
+3. **Automate the offline checks.** Run the suites and example on Python 3.12–3.15. Build a wheel, install it into a clean environment, copy only the test scripts and example outside the checkout, and run them again without a library path override. Use placeholder credentials and intercept all SDK traffic.
 
 | Reproduced input | Current behavior | Proposed regression assertion |
 | --- | --- | --- |
