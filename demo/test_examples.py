@@ -1,5 +1,6 @@
 """Exercise the standalone Python comparisons against the same offline data."""
 
+import asyncio
 import runpy
 import unittest
 from unittest.mock import Mock, patch
@@ -21,51 +22,75 @@ class ExampleTests(unittest.TestCase):
         connect = Mock(side_effect=AssertionError("Unexpected live connection"))
         client = DemoClient(connect if local_write else None)
         self.addCleanup(connect.assert_not_called)
-        with patch("demo_client.sg", client), patch.object(self.app, "exec", return_value=0), \
-                patch("PySide6.QtWidgets.QApplication", return_value=self.app):
+        with (
+            patch("PySide6.QtAsyncio.run"),
+            patch("demo_client.sg", client),
+            patch.object(self.app, "exec", return_value=0),
+            patch("PySide6.QtWidgets.QApplication", return_value=self.app),
+        ):
             example = runpy.run_path(f"{name}.py")
         self.addCleanup(example["window"].close)
         return example
 
+    def read(self, button):
+        async def click():
+            button.click()
+            await asyncio.sleep(0)
+            self.assertFalse(button.isEnabled())
+            while not button.isEnabled():
+                await asyncio.sleep(0.01)
+
+        with patch("demo_client.sleep"):
+            asyncio.run(asyncio.wait_for(click(), 5))
+
     def test_page_and_preset(self):
         page = self.open_example("task_pages")
         page["page"].setValue(2)
-        page["load"].click()
+        self.read(page["load"])
         self.assertEqual(page["table"].item(0, 0).text(), "1005")
         page["retired"].click()
-        page["load"].click()
+        self.read(page["load"])
         self.assertEqual(page["table"].rowCount(), 3)
 
         versions = self.open_example("latest_versions")
-        versions["recent"].click()
+        self.read(versions["recent"])
         self.assertEqual(versions["table"].rowCount(), 6)
-        versions["latest"].click()
+        self.read(versions["latest"])
         self.assertEqual(versions["table"].rowCount(), 3)
+
+    def test_failed_search_can_retry(self):
+        search = self.open_example("search_records")
+        with patch.object(search["sg"], "text_search", side_effect=RuntimeError("offline")):
+            self.read(search["search_button"])
+        self.assertIn("Request failed", search["status"].text())
+        self.read(search["search_button"])
+        self.assertEqual(search["status"].text(), "")
+        self.assertIn("Layout pass", search["results"].toPlainText())
 
     def test_search_and_summary(self):
         search = self.open_example("search_records")
-        search["search_button"].click()
+        self.read(search["search_button"])
         self.assertIn("Task · Layout pass", search["results"].toPlainText())
         search["term"].setText("Lighting")
-        search["search_button"].click()
+        self.read(search["search_button"])
         self.assertEqual(search["results"].toPlainText(), "Asset · Lighting rig · #2")
 
         summary = self.open_example("task_summary")
-        summary["run"].click()
+        self.read(summary["run"])
         self.assertIn("All tasks · 32", summary["report"].toPlainText())
         self.assertIn("Desert Bloom · 16", summary["report"].toPlainText())
 
     def test_conversations_and_activity(self):
         thread = self.open_example("note_thread")
-        thread["read"].click()
+        self.read(thread["read"])
         self.assertIn("review-123.png", thread["discussion"].toPlainText())
         events = self.open_example("activity_stream")
-        events["load"].click()
+        self.read(events["load"])
         self.assertEqual(events["table"].item(0, 1).text(), "Editorial notes")
 
     def test_schema(self):
         fields = self.open_example("task_fields")
-        fields["inspect"].click()
+        self.read(fields["inspect"])
         self.assertEqual(fields["table"].item(0, 1).text(), "content")
         edit = self.open_example("edit_field", local_write=True)
         edit["create"].click()

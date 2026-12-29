@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Keep the Scheme and Python demo interfaces responsive during ShotGrid reads
+  after Basic Usage. Show loading and failure messages and allow retries.
+- Add **Reset demo** to restore each viewer tab independently, including
+  simulated writes.
+
 ## [0.3.3] - 2026-12-28
 
 - Defer ShotGrid connections until first use on each worker. Construction

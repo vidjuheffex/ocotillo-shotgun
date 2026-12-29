@@ -14,16 +14,31 @@
                             "\n" (entry 'content)))
     ((Attachment) (string-append "Attachment · " (entry 'filename)))))
 
+(define-reactive state 'ready)
+(define-computed busy? (eq? state 'loading))
+
 (define (read-thread!)
-  (define thread
-    (sg:note-thread sg note-id
-      (sg:fields 'Note 'subject)
-      (sg:fields 'Attachment 'filename)))
-  (set! discussion (string-join (map entry-text thread) "\n\n")))
+  (define id note-id)
+  (set! state 'loading)
+  (guard (err (else (set! state 'failed)))
+    (let ((thread
+            (await
+              (async
+                (sg:note-thread sg id
+                  (sg:fields 'Note 'subject)
+                  (sg:fields 'Attachment 'filename))))))
+      (set! discussion (string-join (map entry-text thread) "\n\n")))
+    (set! state 'ready)))
 
 (application
   (column
     (form ("Note ID" (spin-box note-id
-                       (properties (minimum 1) (maximum 2147483647)))))
-    (button "Read thread" (on clicked () (read-thread!)))
+                       (properties (enabled (not busy?)) (minimum 1) (maximum 2147483647)))))
+    (button "Read thread"
+      (properties (enabled (not busy?)))
+      (on clicked () (read-thread!)))
+    (label (case state
+             ((loading) "Loading…")
+             ((failed) "Request failed. Try again.")
+             (else "")))
     (text-area discussion (properties (readOnly #t)))))

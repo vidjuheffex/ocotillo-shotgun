@@ -3,7 +3,9 @@
         (only (ocotillo python) dot-syntax)
         (only PySide6.QtGui QPixmap)
         (reactive) (reactive qt)
-        (only (shotgun-demo) sg))
+        (only (shotgun-demo) make-local-client))
+
+(define sg (make-local-client))
 
 (define version (sg:entity 'Version 7))
 (define shot (sg:entity 'Shot 1))

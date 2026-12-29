@@ -10,10 +10,28 @@
 (define (example-page name title hint file)
   (define scheme (read-example-file (string-append file ".scm")))
   (define python (read-example-file (string-append file ".py")))
-  (define view #f)
-  ;; Capture the application's widget instead of starting a second event loop.
-  (parameterize ((present-ui (lambda (widget) (set! view widget))))
-    (load-example file))
+  ;; Only the example pane is replaced. Keep the source selection and
+  ;; every other tab intact, including requests running on those tabs.
+  (define stops '())
+  (define (dispose!)
+    (for-each (lambda (stop) (stop)) stops)
+    (set! stops '()))
+  (define (build-example)
+    (define widget #f)
+    (parameterize ((present-ui (lambda (view) (set! widget view)))
+                   (on-dispose (lambda (stop) (set! stops (cons stop stops)))))
+      (load-example file))
+    widget)
+  (define view (build-example))
+  (define (reset! panel)
+    (dispose!)
+    (.removeWidget (.layout panel) view)
+    (.hide view)
+    (.setParent view None)
+    (.deleteLater view)
+    (set! view (build-example))
+    (.insertWidget (.layout panel) 0 view))
+  ((on-dispose) dispose!)
   (let* ((panel (column (properties (class "card") (margins 12)) view))
          (content (row (properties (spacing 20)) (source-view scheme python) panel)))
     (unless (equal? name "basic-page")
@@ -23,7 +41,10 @@
                          "batch_tasks" "edit_field" "thumbnails"))
       (.addStretch (.layout panel) 1))
     (column (properties (objectName name) (margins '(24 20 24 20)) (spacing 16))
-      (label title (properties (class "heading")))
+      (row
+        (label title (properties (class "heading")))
+        (stretch)
+        (button "Reset demo" (on clicked () (reset! panel))))
       (label hint (properties (class "section") (wordWrap #t)))
       content)))
 
@@ -59,13 +80,13 @@
       pages))
   (section "READS")
   (example "basic" "Basic Usage" "tasks"
-    "Run the query, then select an in-progress task to see its details.")
+    "This first query runs synchronously. Select an in-progress task to see its details.")
   (example "async" "Async/Await" "async_tasks"
     "Run the query, then click Add one while you wait.")
   (example "paging" "Task Pages" "task_pages"
     "Load five tasks at a time. Change the page or visibility options and load again.")
   (example "versions" "Latest Versions" "latest_versions"
-    "Compare recent versions with the latest version of each linked record.")
+    "Click Recent versions, then Latest per record. With sample data, six Versions become three, one per Shot.")
   (example "search" "Text Search" "search_records"
     "Enter at least three characters. Try Layout or Lighting with the sample data.")
   (example "summary" "Summaries" "task_summary"

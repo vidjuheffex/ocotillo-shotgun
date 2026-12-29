@@ -26,8 +26,16 @@ uv run --locked --no-env-file ocotillo main.scm --offline
 | [Activity Stream](activity.md) | Compare recent events for Projects 1 and 2. |
 | [Task Fields](schema.md) | Match display labels to internal field names and data types. |
 
-The Async/Await tab uses ordinary `async` and disables **Run query** while
-the request is pending. To limit concurrent work across several requests,
+**Basic Usage** runs synchronously. Starting with **Async/Await**, all reads
+run in the background using Scheme’s `async` and `await` or Python’s
+`asyncio.to_thread` with QtAsyncio. You can switch tabs while waiting
+and retry a failed read.
+
+**Reset demo** restores the current example’s inputs, results and local edits.
+Other tabs and the selected source language stay as they were. A pending
+request can finish, but the viewer ignores its result.
+
+To limit concurrent work across several requests,
 see [connection reuse](authentication.md#using-the-same-client-from-multiple-workers).
 
 ## Local writes
