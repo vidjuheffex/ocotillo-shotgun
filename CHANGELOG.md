@@ -13,7 +13,7 @@ and [Semantic Versioning](https://semver.org/).
   close their own clients when they retire. Injected clients remain
   caller-owned.
 - Require Ocotillo 0.15.13 and refresh both lockfiles. The demo uses
-  Reactive and Reactive Qt 0.6.8 and shows optional bounded reads.
+  Reactive and Reactive Qt 0.6.8. The Async/Await tab uses default scheduling.
 
 ## [0.3.2] - 2026-12-27
 
