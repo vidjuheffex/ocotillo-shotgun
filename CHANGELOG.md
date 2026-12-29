@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.3] - 2026-12-28
+
 - Defer ShotGrid connections until first use on each worker. Construction
   still validates settings locally. Network and login failures now surface
   on first use. A failed two-factor exchange requires a fresh code and handle.
@@ -66,7 +68,8 @@ and [Semantic Versioning](https://semver.org/).
 - Configure script, user or session authentication, timeouts and retries.
 - Compare Scheme and Python examples in a standalone Qt demo with offline sample data.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.3...HEAD
+[0.3.3]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.2.1...v0.3.0
