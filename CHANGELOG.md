@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.4] - 2026-12-28
+
 - Keep the Scheme and Python demo interfaces responsive during ShotGrid reads
   after Basic Usage. Show loading and failure messages and allow retries.
 - Add **Reset demo** to restore each viewer tab independently, including
@@ -73,7 +75,8 @@ and [Semantic Versioning](https://semver.org/).
 - Configure script, user or session authentication, timeouts and retries.
 - Compare Scheme and Python examples in a standalone Qt demo with offline sample data.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.3...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.4...HEAD
+[0.3.4]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.0...v0.3.1
