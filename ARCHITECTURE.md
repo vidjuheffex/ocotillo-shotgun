@@ -211,6 +211,12 @@ Project on update, regardless of the discovery scope.
 2. Scheme validates the options and authentication mode, then maps `url` to `base_url`. Validation errors omit credential values.
 3. [client.py](src/ocotillo_shotgun_provider/client.py) validates transport settings and constructs a real SDK client with connection deferred. It withholds the one-time auth token while installing per-client settings, discovers capabilities, then performs any token exchange and clears the one-use credentials on success.
 
+4. The constructor supplies Ocotillo’s `make-worker-local` to the bridge.
+   The returned SDK instance holds a private getter. `sdk-method` resolves
+   the current worker’s client before calling the SDK. Each handle has a
+   separate getter, including logins to the same site. Injected clients
+   pass through unchanged. The application owns any concurrency limit.
+
 This constructor can perform network I/O before it returns. Compilation requires neither credentials nor a connection. A caller with an existing client can bypass construction entirely. Recheck first-request behavior and credential cleanup on SDK upgrades because the bridge follows the SDK's initialization sequence.
 
 ## Proposed internal boundaries

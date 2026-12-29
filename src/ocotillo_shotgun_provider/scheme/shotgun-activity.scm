@@ -44,7 +44,7 @@
 (define (note-thread sg note . clauses)
   (let* ((site (client-site sg))
          (id (entity-id (known-target site 'Note note)))
-         (records (apply/kw sg.note_thread_read id (activity-options clauses #f))))
+         (records (apply/kw (sdk-method sg 'note_thread_read) id (activity-options clauses #f))))
     (map (lambda (record) (read-entity site record)) (vector->list records))))
 
 ;; An update ID is a stream position. Only its linked records are entities.
@@ -84,6 +84,6 @@
     (with-target site target args
       (lambda (record . clauses)
         (read-activity site
-          (apply/kw sg.activity_stream_read
+          (apply/kw (sdk-method sg 'activity_stream_read)
                     (symbol->string (entity-type record)) (entity-id record)
                     (activity-options clauses #t)))))))

@@ -3,11 +3,12 @@
   (export offline? sg initial-task obsolete-task)
   (import (scheme base) (scheme process-context)
           (only (shotgun) dict->entity Shotgun)
+          (only ocotillo_shotgun_provider.client worker_client)
           (only demo_client DemoClient initial_task obsolete_task))
   (begin
     (define (arg? flag) (member flag (cdr (command-line))))
     (define offline?
       (or (arg? "--offline") (arg? "--check") (arg? "--smoke") (not (arg? "--live"))))
-    (define sg (if offline? (DemoClient) (DemoClient (lambda () (Shotgun)))))
+    (define sg (if offline? (DemoClient) (DemoClient (lambda () (Shotgun)) worker_client)))
     (define initial-task (dict->entity initial_task))
     (define obsolete-task (dict->entity obsolete_task))))

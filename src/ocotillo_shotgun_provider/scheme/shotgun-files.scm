@@ -55,7 +55,7 @@
     (with-target site target args
       (lambda (record path . options)
         (attachment-reference site
-          (apply/kw (method-ref sg method)
+          (apply/kw (sdk-method sg method)
                     (symbol->string (entity-type record)) (entity-id record)
                     (file-path path) (upload-options options allowed)))))))
 
@@ -79,13 +79,13 @@
             (python-link attachment)))))
 
 (define (attachment-url sg attachment)
-  (.get_attachment_download_url sg (download-source sg attachment)))
+  ((sdk-method sg 'get_attachment_download_url) (download-source sg attachment)))
 
 (define (download sg attachment)
-  (bytearray (.download_attachment sg (download-source sg attachment))))
+  (bytearray ((sdk-method sg 'download_attachment) (download-source sg attachment))))
 
 (define (download! sg attachment path)
-  (call/kw sg.download_attachment (download-source sg attachment)
+  (call/kw (sdk-method sg 'download_attachment) (download-source sg attachment)
            (file_path (file-path path))))
 
 (define (share-thumbnail! sg targets source . options)
@@ -107,6 +107,6 @@
                     (dict-set! result "source_entity" (python-link record))
                     result))))))
     ;; The SDK pops its first target when uploading a local file.
-    (let ((id (apply/kw sg.share_thumbnail (list->python-list (map link targets)) keywords)))
+    (let ((id (apply/kw (sdk-method sg 'share_thumbnail) (list->python-list (map link targets)) keywords)))
       ;; The SDK returns None when sharing clears the thumbnail.
       (and (not (none? id)) (attachment-reference site id)))))

@@ -2,10 +2,11 @@
   (import (scheme base)
           (scheme process-context)
           (ocotillo python)
+          (only (ocotillo executors) make-worker-local)
           (only (ocotillo classes) define-class)
           (only builtins object str bytearray)
           (only (srfi 152) string-contains string-join)
-          (rename (only ocotillo_shotgun_provider.client configured_shotgun)
+          (rename (only ocotillo_shotgun_provider.client configured_shotgun worker_client)
                   (configured_shotgun python-shotgun))
           (only dotenv load_dotenv)
           (only (srfi 69) make-hash-table hash-table-set! hash-table-ref hash-table-walk)
@@ -664,7 +665,10 @@
             (validate-credentials options)
             ;; apply/kw expands the options mapping into Python keyword
             ;; arguments, including the required base_url constructor option.
-            (apply/kw python-shotgun (python-keyword-dict options))))))
+            (apply/kw python-shotgun make-worker-local (python-keyword-dict options))))))
+
+    (define (sdk-method sg name)
+      (method-ref (worker_client sg) name))
 
     (define (client-site sg)
       (let ((server (attribute-ref/default (attribute-ref/default sg 'config #f)
@@ -688,8 +692,7 @@
              (fields (dict-ref/default request "fields" #f))
              (options (request-options request
                         '("page" "retired_only" "include_archived_projects"
-                          "additional_filter_presets")))
-             (finder (method-ref sg (if one? 'find_one 'find))))
+                          "additional_filter_presets"))))
         (unless fields
           (error "find: use summarize for aggregate queries"))
         (when (and one? (dict-exists? request "page"))
@@ -698,9 +701,10 @@
           (dict-set! options "order" (dict-ref request "order")))
         (when (and (not one?) (dict-ref request "limit-specified?"))
           (dict-set! options "limit" (dict-ref request "limit")))
-        (if (null? (dict-keys options))
-            (finder kind filters fields)
-            (apply/kw finder kind filters fields options))))
+        (let ((finder (sdk-method sg (if one? 'find_one 'find))))
+          (if (null? (dict-keys options))
+              (finder kind filters fields)
+              (apply/kw finder kind filters fields options)))))
 
     (define (find sg query-expression)
       (let* ((site (client-site sg))
@@ -756,7 +760,7 @@
       (for-each add-clause! clauses)
       (when (null? (dict-keys types))
         (error "text-search: expected at least one entity type"))
-      (let ((result (apply/kw sg.text_search (str text) types options)))
+      (let ((result (apply/kw (sdk-method sg 'text_search) (str text) types options)))
         (map (lambda (match) (read-entity site match))
              (vector->list (dict-ref result "matches")))))
 
@@ -826,7 +830,7 @@
         (unless fields
           (error "summarize: select requires aggregations"))
         (read-summary (client-site sg) (cdr (assq 'select (query-clauses expression)))
-          (apply/kw sg.summarize kind filters fields options))))
+          (apply/kw (sdk-method sg 'summarize) kind filters fields options))))
 
     ;; Bare references have no site. Check known sites before passing IDs
     ;; or entity links across the SDK boundary.
@@ -930,8 +934,8 @@
              (selection (create-selection options)))
         (read-entity site
           (if selection
-              (call/kw sg.create name data (return_fields selection))
-              (.create sg name data)))))
+              (call/kw (sdk-method sg 'create) name data (return_fields selection))
+              ((sdk-method sg 'create) name data)))))
 
     (define (update! sg target . args)
       (let ((site (client-site sg)))
@@ -943,18 +947,18 @@
                    (data (write-data site fields modes)))
               (read-entity site
                 (if (null? (dict-keys modes))
-                    (.update sg kind id data)
-                    (call/kw sg.update kind id data (multi_entity_update_modes modes)))))))))
+                    ((sdk-method sg 'update) kind id data)
+                    (call/kw (sdk-method sg 'update) kind id data (multi_entity_update_modes modes)))))))))
 
     (define (delete! sg target . args)
       (with-target (client-site sg) target args
         (lambda (record)
-          (.delete sg (symbol->string (entity-type record)) (entity-id record)))))
+          ((sdk-method sg 'delete) (symbol->string (entity-type record)) (entity-id record)))))
 
     (define (revive! sg target . args)
       (with-target (client-site sg) target args
         (lambda (record)
-          (.revive sg (symbol->string (entity-type record)) (entity-id record)))))
+          ((sdk-method sg 'revive) (symbol->string (entity-type record)) (entity-id record)))))
 
     ;; Keep the original entities until batch! knows which site to check.
     (define-record-type <write-request>
@@ -1007,7 +1011,7 @@
           '()
           (let* ((site (client-site sg))
                  (calls (map (lambda (request) (compile-request site request)) requests))
-                 (results (vector->list (.batch sg (list->python-list calls)))))
+                 (results (vector->list ((sdk-method sg 'batch) (list->python-list calls)))))
             (unless (= (length results) (length requests))
               (error "batch!: expected one result per request"))
             (map (lambda (request result)

@@ -1992,6 +1992,108 @@ def test_symbol_transport_options_demo_and_normalized_duplicate():
             os.chdir(previous)
 
 
+def test_worker_clients_are_reused_isolated_and_closed_on_their_own_threads():
+    import threading
+
+    gate = threading.Barrier(2, timeout=5)
+    reads, writes, closed, rpc = [], [], [], []
+
+    def read(client, *args, **kwargs):
+        reads.append((threading.current_thread(), client))
+        gate.wait()
+        return []
+
+    def delete(client, kind, record_id):
+        writes.append((threading.current_thread(), client))
+        return True
+
+    def close(client):
+        closed.append((threading.current_thread(), client))
+
+    with offline_requests(lambda client, method: rpc.append(method)), \
+            patch.object(shotgun_api3.Shotgun, "delete", delete), \
+            patch.object(shotgun_api3.Shotgun, "find", read), \
+            patch.object(shotgun_api3.Shotgun, "_close_connection", close):
+        root = scheme_connector()([
+            ("url", "https://example.invalid"), ("login", "artist"),
+            ("password", "secret"), ("auth_token", "once"),
+            ("timeout_secs", 12), ("max_rpc_attempts", 1),
+        ])
+        session = ocotillo.Session()
+        session["sg"] = root
+        session.eval("""
+            (import (scheme base) (shotgun) (srfi 290) (ocotillo executors))
+            (define q (query 'Task (select 'id)))
+            (define (submit n) (async (find sg q) (delete! sg 'Task n)))
+            (call-with-executor (make-bounded-executor 2)
+              (lambda (pool)
+                (parameterize ((current-executor pool))
+                  (await-all (map submit '(1 2 3 4 5 6))))))
+        """)
+    assert rpc == ["info", "get_session_token", "info", "info"]
+    assert len(reads) == 6 and len(set(reads)) == 2
+    assert len(writes) == 6 and set(writes) == set(reads)
+    assert len(set(thread for thread, _ in reads)) == 2
+    assert len(set(client for _, client in reads)) == 2
+    assert len(closed) == 2 and set(closed) == set(reads)
+    for _, client in closed:
+        assert client is not root
+        assert client.config.session_token == "offline-issued-session"
+        assert client.config.user_login is client.config.user_password is client.config.auth_token is None
+        assert client.config.timeout_secs == 12 and client.config.max_rpc_attempts == 1
+
+
+def test_worker_identity_and_external_client_ownership():
+    from ocotillo_shotgun_provider.client import worker_client
+
+    with offline_requests():
+        first, second = [
+            scheme_connector()([("url", "https://example.invalid"), ("session_token", token)])
+            for token in ("first", "second")
+        ]
+        external = shotgun_api3.Shotgun("https://example.invalid", session_token="foreign", connect=False)
+        assert worker_client(first) is first
+        session = ocotillo.Session()
+        session["resolve"] = worker_client
+        session["first"], session["second"], session["external"] = first, second, external
+        session.eval("""
+            (import (scheme base) (srfi 290))
+            (define clients (await (async (vector (resolve first) (resolve second)
+                                                   (resolve external) (resolve first)))))
+        """)
+        a, b, c, again = session["clients"]
+        assert a is again and a is not first and b is not second
+        assert (a.config.session_token, b.config.session_token) == ("first", "second")
+        assert c is external
+
+
+def test_worker_retries_failed_creation_and_closes_partial_client():
+    from ocotillo_shotgun_provider.client import worker_client
+
+    opened, closed = [], []
+
+    def observe(client, method):
+        opened.append(client)
+        if len(opened) == 2:
+            raise RuntimeError("offline failure")
+
+    with offline_requests(observe), patch.object(
+            shotgun_api3.Shotgun, "_close_connection", lambda client: closed.append(client)):
+        root = scheme_connector()([("url", "https://example.invalid"),
+                                   ("script_name", "test"), ("api_key", "dummy")])
+        session = ocotillo.Session()
+        session["root"], session["resolve"] = root, worker_client
+        session.eval("""
+            (import (scheme base) (srfi 290) (ocotillo executors))
+            (call-with-executor (make-bounded-executor 1)
+              (lambda (pool)
+                (parameterize ((current-executor pool))
+                  (guard (err (else #f)) (await (async (resolve root))))
+                  (await (async (resolve root))))))
+        """)
+    assert len(opened) == 3 and closed == opened[1:]
+
+
 if __name__ == "__main__":
     tests = [value for name, value in globals().copy().items()
              if name.startswith("test_") and callable(value)]

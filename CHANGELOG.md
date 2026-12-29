@@ -5,6 +5,12 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Reuse one SDK client per worker for each `(Shotgun)` handle. Workers
+  close their own clients when they retire. Injected clients remain
+  caller-owned.
+- Require Ocotillo 0.15.13 and refresh both lockfiles. The demo uses
+  Reactive and Reactive Qt 0.6.8 and shows optional bounded reads.
+
 ## [0.3.2] - 2026-12-27
 
 - Support Python 3.15 in Shotgun and its demo with Reactive and Reactive Qt 0.6.5.
