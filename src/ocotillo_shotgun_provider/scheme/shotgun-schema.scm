@@ -59,8 +59,8 @@
          (dict-keys record)))
   (let* ((project (schema-project sg projects))
          (result (if project
-                     (call/kw sg.schema_entity_read (project_entity project))
-                     (.schema_entity_read sg))))
+                     (call/kw (sdk-method sg 'schema_entity_read) (project_entity project))
+                     ((sdk-method sg 'schema_entity_read)))))
     (map (lambda (kind) (cons (string->symbol kind) (describe (dict-ref result kind))))
          (dict-keys result))))
 
@@ -73,16 +73,16 @@
         (project (schema-project sg projects)))
     (read-fields (client-site sg) kind
       (if project
-          (call/kw sg.schema_field_read kind (project_entity project))
-          (.schema_field_read sg kind)))))
+          (call/kw (sdk-method sg 'schema_field_read) kind (project_entity project))
+          ((sdk-method sg 'schema_field_read) kind)))))
 
 (define (schema-field sg entity-type field . projects)
   (let* ((kind (schema-name entity-type))
          (name (schema-name field))
          (project (schema-project sg projects))
          (result (if project
-                     (call/kw sg.schema_field_read kind name (project_entity project))
-                     (.schema_field_read sg kind name))))
+                     (call/kw (sdk-method sg 'schema_field_read) kind name (project_entity project))
+                     ((sdk-method sg 'schema_field_read) kind name))))
     (and (dict-exists? result name)
          (read-field (client-site sg) kind name (dict-ref result name)))))
 
@@ -91,8 +91,8 @@
   (let* ((site (client-site sg))
          (project (schema-project sg projects))
          (records (if project
-                      (call/kw sg.schema_read (project_entity project))
-                      (.schema_read sg))))
+                      (call/kw (sdk-method sg 'schema_read) (project_entity project))
+                      ((sdk-method sg 'schema_read)))))
     (lambda (entity-type)
       (let* ((kind (schema-name entity-type))
              (fields (dict-ref records kind)))
@@ -122,8 +122,8 @@
     (when (and properties (dict-exists? properties "visible"))
       (error "create-field!: set visibility with update-field! and a Project"))
     (let ((name (if properties
-                    (.schema_field_create sg kind type label properties)
-                    (.schema_field_create sg kind type label))))
+                    ((sdk-method sg 'schema_field_create) kind type label properties)
+                    ((sdk-method sg 'schema_field_create) kind type label))))
       (make-field site (string->symbol kind) (string->symbol name)
         (make-dict "name" (make-dict "value" label)
                    "entity_type" (make-dict "value" kind)
@@ -141,10 +141,10 @@
       (unless (boolean? (dict-ref data "visible"))
         (error "update-field!: visible must be a boolean")))
     (if project
-        (call/kw sg.schema_field_update kind name data (project_entity project))
-        (.schema_field_update sg kind name data))))
+        (call/kw (sdk-method sg 'schema_field_update) kind name data (project_entity project))
+        ((sdk-method sg 'schema_field_update) kind name data))))
 
 (define (delete-field! sg field)
   (check-schema-field sg field)
-  (.schema_field_delete sg (symbol->string (field-entity-type field))
+  ((sdk-method sg 'schema_field_delete) (symbol->string (field-entity-type field))
                            (symbol->string (field-name field))))

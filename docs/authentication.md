@@ -67,3 +67,39 @@ apply only to the new client, including its first server capability request
 and any two-factor token exchange. Successful token exchange stores a
 session token and clears the login, password and temporary token. Network
 errors propagate to the caller.
+
+## Using the same client from multiple workers
+
+Create `sg` once. Calls through `(shotgun)` reuse the original Python client
+on the creating worker. Each additional worker opens its own client the
+first time it uses that handle. This follows the SDK's
+[threading guidance](https://developers.shotgridsoftware.com/python-api/cookbook/usage_tips.html#multi-threading).
+Each worker uses the original connection settings. With two-factor login,
+workers use the issued session token. They never repeat the one-time code.
+
+The application can cap simultaneous requests. Here two queries can run
+at once, even if the application submits more. With no selected executor,
+ordinary `async` scheduling applies.
+
+```scheme
+(import (scheme base) (srfi 290) (ocotillo executors) (prefix (shotgun) sg:))
+
+(define sg (sg:Shotgun))
+(define (load-ids kind)
+  (async (sg:find sg (sg:query kind (sg:select 'id) (sg:limit 20)))))
+
+(call-with-executor (make-bounded-executor 2)
+  (lambda (pool)
+    (parameterize ((current-executor pool))
+      (await-all (map load-ids '(Task Shot Asset))))))
+```
+
+The constructor still contacts the server immediately. Two workers can
+therefore mean three clients including the caller's. Worker retirement
+closes its clients. The original main-thread client normally lives until
+interpreter shutdown. Reuse a handle for each login and create a new one
+when credentials change. The SDK may reconnect a stale socket.
+
+These guarantees apply to operations through `(shotgun)`. Direct Python
+method calls bypass the lookup. Existing clients passed in by Python stay
+under the caller's control, including thread safety and cleanup.

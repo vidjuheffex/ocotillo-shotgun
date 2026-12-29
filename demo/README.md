@@ -172,6 +172,11 @@ only the code pane. The running query and click count stay intact.
 finishes, the handler resumes on the UI thread and updates the task count.
 The demo adds a two-second delay only when using sample data.
 
+The Scheme example selects a one-worker executor with `current-executor`
+so successive live reads use the same worker. To use default scheduling,
+replace the `parameterize` expression with `(async (sg:find sg task-query))`
+and remove the pool and its disposal hook.
+
 The Python example in `async_tasks.py` uses `QtAsyncio.run()` from PySide6
 Addons to run Python coroutines on Qt's event loop. Clicking **Run query**
 schedules `load_tasks()`. It awaits `asyncio.to_thread(sg.find, ...)` so

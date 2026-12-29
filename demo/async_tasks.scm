@@ -1,5 +1,6 @@
 (import (scheme base)
         (prefix (shotgun) sg:)
+        (ocotillo executors)
         (reactive) (reactive qt)
         (only (shotgun-demo) sg))
 
@@ -9,8 +10,14 @@
 (define-reactive clicks 0)
 (define-reactive loading? #f)
 
+;; Optional application limit. Repeated clicks reuse this worker's connection.
+(define reads (make-bounded-executor 1))
+((on-dispose) (lambda () (executor-shutdown! reads)))
+
 (define (load!)
-  (define pending (async (sg:find sg task-query)))
+  (define pending
+    (parameterize ((current-executor reads))
+      (async (sg:find sg task-query))))
   ;; Qt can still handle clicks while we wait.
   (set! loading? #t)
   (set! tasks (await pending))

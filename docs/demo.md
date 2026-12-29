@@ -26,6 +26,10 @@ uv run --locked --no-env-file ocotillo main.scm --offline
 | [Activity Stream](activity.md) | Compare recent events for Projects 1 and 2. |
 | [Task Fields](schema.md) | Match display labels to internal field names and data types. |
 
+The Async/Await tab selects a one-worker pool for its reads. The app
+chooses the limit. See [connection reuse](authentication.md#using-the-same-client-from-multiple-workers)
+for an example with two workers.
+
 ## Local writes
 
 These examples run in memory even with live reads enabled.

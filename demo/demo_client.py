@@ -3,7 +3,7 @@
 import os
 import sys
 from pathlib import Path
-from threading import current_thread, main_thread
+from threading import Lock, current_thread, local, main_thread
 from time import sleep
 
 from dotenv import load_dotenv
@@ -15,9 +15,12 @@ from demo_data import SampleReads, initial_task, obsolete_task
 class DemoClient:
     """Provide the SDK calls used by the examples. Writes always stay local."""
 
-    def __init__(self, connect=None):
+    def __init__(self, connect=None, resolve=None):
         self.connect = connect
-        self.readers = {}
+        self.resolve = resolve
+        self.lock = Lock()
+        self.client = None
+        self.readers = local()
         self.batch_tasks = {task["id"]: task for task in (initial_task, obsolete_task)}
 
         self.local = SampleReads()
@@ -32,9 +35,16 @@ class DemoClient:
         """Keep the UI and background requests on separate SDK connections."""
         background = current_thread() is not main_thread()
         if self.connect:
-            if background not in self.readers:
-                self.readers[background] = self.connect()
-            return self.readers[background]
+            if self.resolve:
+                # Live Scheme examples share one identity, including its 2FA exchange.
+                with self.lock:
+                    if self.client is None:
+                        self.client = self.connect()
+                return self.resolve(self.client)
+            # Standalone Python examples don't run in an Ocotillo session.
+            if not hasattr(self.readers, "client"):
+                self.readers.client = self.connect()
+            return self.readers.client
         if background:
             sleep(2)
         return self.local
