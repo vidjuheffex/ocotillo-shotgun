@@ -34,11 +34,26 @@ class ExampleTests(unittest.TestCase):
 
     def read(self, button):
         async def click():
-            button.click()
-            await asyncio.sleep(0)
-            self.assertFalse(button.isEnabled())
-            while not button.isEnabled():
-                await asyncio.sleep(0.01)
+            started = asyncio.Event()
+            resume = asyncio.Event()
+            to_thread = asyncio.to_thread
+
+            # Hold the request open until we observe the busy state, even
+            # when the offline client would finish in one event-loop turn.
+            async def controlled_read(*args, **kwargs):
+                started.set()
+                await resume.wait()
+                return await to_thread(*args, **kwargs)
+
+            with patch("asyncio.to_thread", controlled_read):
+                button.click()
+                await started.wait()
+                try:
+                    self.assertFalse(button.isEnabled())
+                finally:
+                    resume.set()
+                while not button.isEnabled():
+                    await asyncio.sleep(0.01)
 
         with patch("demo_client.sleep"):
             asyncio.run(asyncio.wait_for(click(), 5))
