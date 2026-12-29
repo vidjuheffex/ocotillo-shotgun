@@ -5,6 +5,10 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Defer ShotGrid connections until first use on each worker. Construction
+  still validates settings locally. Network and login failures now surface
+  on first use. A failed two-factor exchange requires a fresh code and handle.
+
 - Reuse one SDK client per worker for each `(Shotgun)` handle. Workers
   close their own clients when they retire. Injected clients remain
   caller-owned.

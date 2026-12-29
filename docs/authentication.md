@@ -94,9 +94,12 @@ ordinary `async` scheduling applies.
       (await-all (map load-ids '(Task Shot Asset))))))
 ```
 
-The constructor still contacts the server immediately. Two workers can
-therefore mean three clients including the caller's. Worker retirement
-closes its clients. The original main-thread client normally lives until
+Construction checks the site URL, credentials and transport options locally.
+The first operation on each worker contacts the server. Two workers making
+all the queries use two connections. The caller opens a third only if it
+also makes a query. Handle network and authentication errors at the first
+operation. If a two-factor exchange fails, create a new handle with a fresh
+code. Worker retirement closes its clients. The original main-thread client normally lives until
 interpreter shutdown. Reuse a handle for each login and create a new one
 when credentials change. The SDK may reconnect a stale socket.
 

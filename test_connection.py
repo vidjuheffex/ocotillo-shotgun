@@ -13,6 +13,8 @@ from unittest.mock import Mock, call, patch
 import ocotillo
 import shotgun_api3
 
+from ocotillo_shotgun_provider.client import worker_client
+
 
 def scheme_connector(directory=None):
     def connect(options=None):
@@ -85,6 +87,8 @@ def check_constructor(expected, call):
     with offline_requests() as requests, \
             patch.object(shotgun_api3.Shotgun, "__init__", autospec=True, side_effect=initialize) as constructor:
         client = call()
+        requests.assert_not_called()
+        assert worker_client(client) is client
     assert type(client) is shotgun_api3.Shotgun
     constructor_expected = dict(expected, connect=False)
     auth_token = constructor_expected.pop("auth_token", None)
@@ -1925,6 +1929,8 @@ def test_transport_is_configured_before_first_request_for_every_auth_mode():
                 ("url", "https://example.invalid"), *credentials,
                 ("timeout_secs", 12), ("max_rpc_attempts", 1),
             ])
+            assert seen == []
+            assert worker_client(client) is client
         assert type(client) is shotgun_api3.Shotgun
         assert seen == (["info", "get_session_token"] if len(credentials) == 3 else ["info"])
         if len(credentials) == 3:
@@ -1948,7 +1954,8 @@ def test_transport_only_preserves_environment_auth_and_client_isolation():
         assert fractional.config.timeout_secs == 0.25
         assert fractional.config.max_rpc_attempts == 3
         assert configured.config is not default.config
-        assert configured.config.session_token == "offline-issued-session"
+        assert configured.config.session_token is None
+        assert worker_client(configured).config.session_token == "offline-issued-session"
         assert socket.getdefaulttimeout() == original_timeout
 
 
@@ -1992,6 +1999,71 @@ def test_symbol_transport_options_demo_and_normalized_duplicate():
             os.chdir(previous)
 
 
+def test_unused_handle_and_invalid_sites_never_contact_the_server():
+    with offline_requests() as requests:
+        connect = scheme_connector()
+        client = connect([("url", "https://example.invalid"), ("session_token", "offline")])
+        assert client.config.server == "example.invalid"
+        for url in ("ftp://example.invalid", "https://", "https://example.invalid:99999"):
+            assert_validation_error(lambda: connect([("url", url), ("session_token", "offline")]),
+                                    secrets=("offline",))
+        requests.assert_not_called()
+
+
+def test_concurrent_first_use_then_main_thread_login():
+    import threading
+
+    gate = threading.Barrier(4, timeout=5)
+    calls = []
+
+    def observe(client, method):
+        calls.append((client, method))
+
+    with offline_requests(observe):
+        root = scheme_connector()([
+            ("url", "https://example.invalid"), ("login", "artist"),
+            ("password", "secret"), ("auth_token", "once"),
+        ])
+        session = ocotillo.Session()
+        session["resolve"] = worker_client
+        session["root"] = root
+        session["ready"] = gate.wait
+        session.eval("""
+            (import (scheme base) (srfi 290) (ocotillo executors))
+            (define (start i) (async (ready) (resolve root)))
+            (call-with-executor (make-bounded-executor 4)
+              (lambda (pool)
+                (parameterize ((current-executor pool))
+                  (await-all (map start '(1 2 3 4))))))
+        """)
+        peers = {client for client, method in calls if method == "info"}
+        assert len(peers) == 4 and root not in peers
+        assert len(calls) == 5
+        assert [method for _, method in calls].count("get_session_token") == 1
+        assert all(client.config.session_token == "offline-issued-session" for client in peers)
+        assert worker_client(root) is worker_client(root) is root
+        assert calls[5:] == [(root, "info")]
+
+
+def test_one_time_code_is_not_replayed_after_exchange_failure():
+    methods = []
+
+    def fail(client, method):
+        methods.append(method)
+        if method == "get_session_token":
+            raise RuntimeError("code rejected")
+
+    with offline_requests(fail):
+        root = scheme_connector()([
+            ("url", "https://example.invalid"), ("login", "artist"),
+            ("password", "secret"), ("auth_token", "once"),
+        ])
+        assert_validation_error(lambda: worker_client(root), "code rejected")
+        assert_validation_error(lambda: worker_client(root), "fresh two-factor code")
+    assert root.config.user_login is root.config.user_password is root.config.auth_token is None
+    assert methods == ["info", "get_session_token"]
+
+
 def test_worker_clients_are_reused_isolated_and_closed_on_their_own_threads():
     import threading
 
@@ -2030,7 +2102,9 @@ def test_worker_clients_are_reused_isolated_and_closed_on_their_own_threads():
                 (parameterize ((current-executor pool))
                   (await-all (map submit '(1 2 3 4 5 6))))))
         """)
-    assert rpc == ["info", "get_session_token", "info", "info"]
+    assert rpc == ["info", "get_session_token", "info"]
+    assert root.config.session_token == "offline-issued-session"
+    assert root.config.user_login is root.config.user_password is root.config.auth_token is None
     assert len(reads) == 6 and len(set(reads)) == 2
     assert len(writes) == 6 and set(writes) == set(reads)
     assert len(set(thread for thread, _ in reads)) == 2
@@ -2044,8 +2118,6 @@ def test_worker_clients_are_reused_isolated_and_closed_on_their_own_threads():
 
 
 def test_worker_identity_and_external_client_ownership():
-    from ocotillo_shotgun_provider.client import worker_client
-
     with offline_requests():
         first, second = [
             scheme_connector()([("url", "https://example.invalid"), ("session_token", token)])
@@ -2068,13 +2140,11 @@ def test_worker_identity_and_external_client_ownership():
 
 
 def test_worker_retries_failed_creation_and_closes_partial_client():
-    from ocotillo_shotgun_provider.client import worker_client
-
     opened, closed = [], []
 
     def observe(client, method):
         opened.append(client)
-        if len(opened) == 2:
+        if len(opened) == 1:
             raise RuntimeError("offline failure")
 
     with offline_requests(observe), patch.object(
@@ -2091,7 +2161,7 @@ def test_worker_retries_failed_creation_and_closes_partial_client():
                   (guard (err (else #f)) (await (async (resolve root))))
                   (await (async (resolve root))))))
         """)
-    assert len(opened) == 3 and closed == opened[1:]
+    assert len(opened) == 2 and closed == opened
 
 
 if __name__ == "__main__":

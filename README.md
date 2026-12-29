@@ -50,8 +50,16 @@ queries, async/await and writes using sample data. Reactive and Qt are
 installed only in the demo's environment.
 
 ```sh
-cd demo
-uv run --locked --no-env-file ocotillo main.scm --offline
+uv run --directory demo --locked --no-env-file ocotillo main.scm --offline
 ```
+
+For live reads, configure [demo/.env](demo/README.md#connect-to-shotgrid)
+and run this from the repository root. Writes remain local.
+
+```sh
+uv run --directory demo --locked --no-env-file ocotillo main.scm --live
+```
+
+If you are already in `demo/`, omit `--directory demo`.
 
 See [Getting started](https://vidjuheffex.github.io/ocotillo-shotgun/getting-started/) or browse the [manual](https://vidjuheffex.github.io/ocotillo-shotgun/).
