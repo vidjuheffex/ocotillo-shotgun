@@ -209,7 +209,7 @@ Project on update, regardless of the discovery scope.
 
 1. `(Shotgun ...)` loads the working directory's `.env` at construction time. Process values take precedence over the file. Explicit credentials select one complete mode. An explicit URL or transport setting alone can inherit environment credentials.
 2. Scheme validates the options and authentication mode, then maps `url` to `base_url`. Validation errors omit credential values.
-3. [client.py](src/ocotillo_shotgun_provider/client.py) validates transport settings and constructs a real SDK client with connection deferred. It withholds the one-time auth token while installing per-client settings, discovers capabilities, then performs any token exchange and clears the one-use credentials on success.
+3. [client.py](src/ocotillo_shotgun_provider/client.py) validates transport settings and constructs a real SDK client with connection deferred. It withholds the one-time auth token while installing per-client settings, leaving server discovery and login to the first operation on each worker.
 
 4. The constructor supplies Ocotillo’s `make-worker-local` to the bridge.
    The returned SDK instance holds a private getter. `sdk-method` resolves
@@ -217,7 +217,13 @@ Project on update, regardless of the discovery scope.
    separate getter, including logins to the same site. Injected clients
    pass through unchanged. The application owns any concurrency limit.
 
-This constructor can perform network I/O before it returns. Compilation requires neither credentials nor a connection. A caller with an existing client can bypass construction entirely. Recheck first-request behavior and credential cleanup on SDK upgrades because the bridge follows the SDK's initialization sequence.
+The constructor performs no network I/O. The first worker to use two-factor
+login exchanges the code under a per-handle lock. It publishes the session
+token before releasing the lock. An unsuccessful exchange requires a new
+handle so another worker cannot replay the code. Ordinary capability
+requests can run concurrently.
+
+Compilation requires neither credentials nor a connection. A caller with an existing client can bypass construction entirely. Recheck first-request behavior and credential cleanup on SDK upgrades because the bridge follows the SDK's initialization sequence.
 
 ## Proposed internal boundaries
 

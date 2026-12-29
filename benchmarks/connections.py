@@ -104,15 +104,11 @@ def trial(mode, count):
                   (parameterize ((current-executor pool))
                     (run n (lambda () (await (async (read-task sg)))))))))"""
         else:
-            binding, client = {
-                "manual": ("(make-worker-local connect (lambda (c) (.close c)))", "(sg)"),
-                "reuse": ("(connect)", "sg"),
-            }[mode]
-            source = f"""(let ((sg {binding}))
+            source = """(let ((sg (connect)))
               (call-with-executor (make-bounded-executor 4)
                 (lambda (pool)
                   (parameterize ((current-executor pool))
-                    (define (submit x) (async (read-task {client})))
+                    (define (submit x) (async (read-task sg)))
                     (run (quotient n 4)
                          (lambda () (await-all (map submit '(1 2 3 4)))))))))"""
         if not mode.startswith("python-"):
@@ -129,8 +125,7 @@ def trial(mode, count):
 
 def compare(base):
     current = Path(__file__).resolve().parents[1]
-    cases = [(folder, mode) for mode in ("sync", "serial") for folder in (base, current)]
-    cases += [(base, "manual"), (current, "reuse")]
+    cases = [(folder, mode) for mode in ("sync", "serial", "reuse") for folder in (base, current)]
     cases += [(current, "python-sync"), (current, "python-four")]
     results = {case: [] for case in cases}
     for index in range(7):

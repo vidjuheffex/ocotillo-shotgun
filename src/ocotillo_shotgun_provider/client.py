@@ -2,11 +2,13 @@
 
 import math
 from numbers import Real
+from threading import Lock, current_thread
+from urllib.parse import urlsplit
 
 from shotgun_api3 import Shotgun
 
 
-def _open(**options):
+def _configured(**options):
     """Internal Scheme bridge; transport options are not constructor kwargs."""
     transport = {}
     if "timeout_secs" in options:
@@ -39,35 +41,61 @@ def _open(**options):
         setattr(client.config, name, value)
     client.config.auth_token = auth_token
 
-    # Preserve upstream constructor ordering and eager capability discovery.
+    return client
+
+
+def configured_shotgun(make_worker_local, **options):
+    """Validate immediately, then connect only on workers that use this handle."""
+    url = urlsplit(options["base_url"])
+    if url.scheme not in ("http", "https") or not url.hostname:
+        raise ValueError("Shotgun: expected an HTTP or HTTPS site URL")
+    _ = url.port  # Validate malformed and out-of-range ports without making a request.
+    owner = current_thread()
+    root = _configured(**options)
+    exchange = Lock()
+    exchange_failed = False
+
+    def local_client():
+        return root if current_thread() is owner else _configured(**options)
+
+    def initialize():
+        nonlocal exchange_failed
+        # Snapshot credentials under the same lock that replaces a one-time
+        # code with its session. Ordinary capability requests run in parallel.
+        with exchange:
+            if exchange_failed:
+                raise RuntimeError("Shotgun: create a new client with a fresh two-factor code")
+            client = local_client()
+            if client.config.auth_token is not None:
+                _discover(client)
+                try:
+                    token = client.get_session_token()
+                except BaseException:
+                    # The server may have consumed the code even if the reply
+                    # was lost. Do not let a waiting worker submit it again.
+                    exchange_failed = True
+                    client.close()
+                    raise
+                finally:
+                    for key in ("login", "password", "auth_token"):
+                        options.pop(key, None)
+                    for config in (client.config, root.config):
+                        config.user_login = config.user_password = config.auth_token = None
+                options["session_token"] = root.config.session_token = token
+                return client
+        return _discover(client)
+
+    root._ocotillo_worker_client = make_worker_local(initialize, Shotgun.close)
+    return root
+
+
+def _discover(client):
     try:
         client.server_caps
-        if auth_token is not None:
-            client.config.session_token = client.get_session_token()
-            client.config.user_login = None
-            client.config.user_password = None
-            client.config.auth_token = None
         return client
     except BaseException:
         client.close()
         raise
-
-
-def configured_shotgun(make_worker_local, **options):
-    """Return the original SDK client and bind its peers to the same identity."""
-    def initialize():
-        return _open(**options)
-
-    get = make_worker_local(initialize, Shotgun.close)
-    client = get()  # Preserve eager validation and capability discovery.
-    if "auth_token" in options:
-        # No worker can access the getter until this constructor returns.
-        # Exchange the one-time code only once, even across concurrent reads.
-        for key in ("login", "password", "auth_token"):
-            options.pop(key, None)
-        options["session_token"] = client.config.session_token
-    client._ocotillo_worker_client = get
-    return client
 
 
 def worker_client(client):
