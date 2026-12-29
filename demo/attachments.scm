@@ -1,7 +1,9 @@
 (import (scheme base)
         (prefix (shotgun) sg:)
         (reactive) (reactive qt)
-        (only (shotgun-demo) sg))
+        (only (shotgun-demo) make-local-client))
+
+(define sg (make-local-client))
 
 (define-reactive attachment #f)
 (define-reactive review "")

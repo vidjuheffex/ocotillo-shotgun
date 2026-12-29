@@ -18,13 +18,19 @@ add = QPushButton("Add one")
 
 async def load_tasks():
     """Keep Qt responsive while Shotgun runs on a worker."""
+    if not run.isEnabled():
+        return
     run.setEnabled(False)
     tasks.setText("Loading tasks…")
-    result = await asyncio.to_thread(
-        sg.find, "Task", [], ["id"], limit=20
-    )
-    tasks.setText(f"Tasks returned · {len(result)}")
-    run.setEnabled(True)
+    try:
+        result = await asyncio.to_thread(
+            sg.find, "Task", [], ["id"], limit=20
+        )
+        tasks.setText(f"Tasks returned · {len(result)}")
+    except Exception:
+        tasks.setText("Request failed. Try again.")
+    finally:
+        run.setEnabled(True)
 
 
 def increment():

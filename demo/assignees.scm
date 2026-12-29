@@ -2,7 +2,9 @@
         (prefix (shotgun) sg:)
         (only (srfi 152) string-join)
         (reactive) (reactive qt)
-        (only (shotgun-demo) sg initial-task))
+        (only (shotgun-demo) make-local-client initial-task))
+
+(define sg (make-local-client))
 
 (define-reactive task initial-task)
 (define alex (sg:entity 'HumanUser 1))

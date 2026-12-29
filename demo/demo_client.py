@@ -31,7 +31,7 @@ class DemoClient:
         self.files = {}
         self.thumbnails = {}
 
-    def reader(self):
+    def reader(self, delay=0.2):
         """Keep the UI and background requests on separate SDK connections."""
         background = current_thread() is not main_thread()
         if self.connect:
@@ -46,11 +46,13 @@ class DemoClient:
                 self.readers.client = self.connect()
             return self.readers.client
         if background:
-            sleep(2)
+            sleep(delay)
         return self.local
 
     def find(self, *args, **options):
-        return self.reader().find(*args, **options)
+        # Leave time to use the click counter in the Async/Await lesson.
+        delay = 2 if options.get("limit") == 20 else 0.2
+        return self.reader(delay).find(*args, **options)
 
     def text_search(self, *args, **options):
         return self.reader().text_search(*args, **options)

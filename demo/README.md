@@ -122,7 +122,7 @@ The Scheme examples use `(prefix (shotgun) sg:)` so you can see
 which calls come from Shotgun. In Basic Usage, `sg:find` queries Shotgun
 and `find` from `(scheme list)` looks up the selected task locally.
 
-Each example imports a ready-to-use `sg` client. The Scheme library
+Read examples share a client in the viewer. Each write example has its own in-memory client. The Scheme library
 [`(shotgun-demo)`](shotgun-demo.sld) and Python module
 [`demo_client`](demo_client.py) handle connection setup, offline data and
 the delay for background reads. [demo_data.py](demo_data.py) supplies the offline responses. The client always keeps writes local.
@@ -240,9 +240,14 @@ uv run --no-env-file python batch_tasks.py
   to see its contents. **Thumbnails** uploads the Ocotillo logo once, then
   shares the same image between a Version and a Shot.
 
-The examples assume a successful request. Only **Async/Await** runs its
-query in the background. Offline responses cover the calls shown here.
-Local edits reset when the app closes and leave the read examples unchanged.
+**Basic Usage** runs synchronously. From **Async/Await** onward, every
+ShotGrid read runs in the background in both languages. You can switch tabs
+while a query runs and retry a failed request. Simulated writes stay local.
+
+Click **Reset demo** to restore just the current example, including its
+inputs, results and simulated edits. The viewer keeps your language selection.
+An outstanding request can still finish, but its result is discarded.
+Relaunch a standalone example to reset it.
 
 ## Validation
 

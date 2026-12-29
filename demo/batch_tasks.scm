@@ -1,7 +1,9 @@
 (import (scheme base)
         (prefix (shotgun) sg:)
         (reactive) (reactive qt)
-        (only (shotgun-demo) sg initial-task obsolete-task))
+        (only (shotgun-demo) make-local-client initial-task obsolete-task))
+
+(define sg (make-local-client))
 
 (define requests
   (list

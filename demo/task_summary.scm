@@ -19,15 +19,26 @@
   (string-append (total project) "\n    "
     (string-join (map total (sg:groups project)) "\n    ")))
 
+(define-reactive state 'ready)
+(define-computed busy? (eq? state 'loading))
+
 (define (summarize!)
-  (define result (sg:summarize sg counts))
-  (set! report
-    (string-append "All tasks · " (number->string (result 'tasks))
-      "\n\n"
-      (string-join (map project-lines (sg:groups result)) "\n\n"))))
+  (set! state 'loading)
+  (guard (err (else (set! state 'failed)))
+    (let ((result (await (async (sg:summarize sg counts)))))
+      (set! report
+        (string-append "All tasks · " (number->string (result 'tasks))
+          "\n\n"
+          (string-join (map project-lines (sg:groups result)) "\n\n"))))
+    (set! state 'ready)))
 
 (application
   (column
     (button "Count tasks by project and status"
+      (properties (enabled (not busy?)))
       (on clicked () (summarize!)))
+    (label (case state
+             ((loading) "Loading…")
+             ((failed) "Request failed. Try again.")
+             (else "")))
     (text-area report (properties (readOnly #t)))))

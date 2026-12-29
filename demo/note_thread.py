@@ -1,3 +1,6 @@
+import asyncio
+
+from PySide6 import QtAsyncio
 from demo_client import sg
 from PySide6.QtWidgets import (
     QApplication, QLabel, QPlainTextEdit, QPushButton, QSpinBox,
@@ -7,6 +10,7 @@ from PySide6.QtWidgets import (
 app = QApplication([])
 window = QWidget()
 layout = QVBoxLayout(window)
+status = QLabel()
 note_id = QSpinBox()
 note_id.setRange(1, 2147483647)
 note_id.setValue(123)
@@ -25,17 +29,31 @@ def entry_text(entry):
     return f"Attachment · {entry['filename']}"
 
 
-def read_thread():
+async def read_thread():
     """Request extra fields by entity type."""
-    thread = sg.note_thread_read(
-        note_id.value(),
-        entity_fields={"Note": ["subject"], "Attachment": ["filename"]},
-    )
-    discussion.setPlainText("\n\n".join(map(entry_text, thread)))
+    if not read.isEnabled():
+        return
+    for control in (read, note_id):
+        control.setEnabled(False)
+    status.setText("Loading…")
+    try:
+        thread = await asyncio.to_thread(
+            sg.note_thread_read, note_id.value(),
+            entity_fields={"Note": ["subject"], "Attachment": ["filename"]},
+        )
+        discussion.setPlainText("\n\n".join(map(entry_text, thread)))
+    except Exception:
+        status.setText("Request failed. Try again.")
+    else:
+        status.clear()
+    finally:
+        for control in (read, note_id):
+            control.setEnabled(True)
 
 
-read.clicked.connect(read_thread)
+read.clicked.connect(lambda: asyncio.create_task(read_thread()))
 for widget in (QLabel("Note ID"), note_id, read, discussion):
     layout.addWidget(widget)
+layout.addWidget(status)
 window.show()
-app.exec()
+QtAsyncio.run()

@@ -12,11 +12,12 @@
           (only ocotillo_reactive_qt qss_directory))
   (begin
     ;; Resolve files beside this library even in the live host.
+    (define demo-root (qss_directory))
     (define (demo-path name)
-      (str (.joinpath (qss_directory) name)))
+      (str (.joinpath demo-root name)))
 
     (define (read-example-file name)
-      (.read_text (.joinpath (qss_directory) name) "utf-8"))
+      (.read_text (.joinpath demo-root name) "utf-8"))
 
     ;; Each tab has its own definitions and shares the viewer's Qt libraries.
     (define (load-example name)

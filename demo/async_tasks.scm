@@ -8,12 +8,14 @@
 (define-reactive tasks '())
 (define-reactive clicks 0)
 (define-reactive loading? #f)
+(define-reactive failed? #f)
 
 (define (load!)
-  (define pending (async (sg:find sg task-query)))
   ;; Qt can still handle clicks while we wait.
   (set! loading? #t)
-  (set! tasks (await pending))
+  (set! failed? #f)
+  (guard (err (else (set! failed? #t)))
+    (set! tasks (await (async (sg:find sg task-query)))))
   (set! loading? #f))
 
 (application
@@ -22,6 +24,7 @@
                "Loading tasks…"
                (string-append "Tasks returned · "
                               (number->string (length tasks)))))
+    (label (if failed? "Request failed. Try again." ""))
     (button "Run query"
       (properties (enabled (not loading?)))
       (on clicked () (load!)))

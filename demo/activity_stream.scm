@@ -6,16 +6,28 @@
 (define-reactive project-id 1)
 (define-reactive events '())
 
+(define-reactive state 'ready)
+(define-computed busy? (eq? state 'loading))
+
 (define (load-activity!)
-  (define stream
-    (sg:activity-stream sg 'Project project-id (sg:limit 10)))
-  (set! events (stream 'updates)))
+  (define id project-id)
+  (set! state 'loading)
+  (guard (err (else (set! state 'failed)))
+    (let ((stream (await (async (sg:activity-stream sg 'Project id (sg:limit 10))))))
+      (set! events (stream 'updates)))
+    (set! state 'ready)))
 
 (application
   (column
     (form ("Project ID" (spin-box project-id
-                          (properties (minimum 1) (maximum 2147483647)))))
-    (button "Load activity" (on clicked () (load-activity!)))
+                          (properties (enabled (not busy?)) (minimum 1) (maximum 2147483647)))))
+    (button "Load activity"
+      (properties (enabled (not busy?)))
+      (on clicked () (load-activity!)))
+    (label (case state
+             ((loading) "Loading…")
+             ((failed) "Request failed. Try again.")
+             (else "")))
     (table-view
       (rows events) (key (lambda (event) (event 'id)))
       (column "Action" (value (event) (event 'update_type)))
