@@ -5,6 +5,8 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.3.5] - 2026-12-31
+
 - Require Ocotillo Scheme 0.16.8 or later. The demo also requires Reactive
   and Reactive Qt 0.9.0 or later.
 - Fix demo startup in normal and live-reload modes by resolving examples
@@ -80,7 +82,8 @@ and [Semantic Versioning](https://semver.org/).
 - Configure script, user or session authentication, timeouts and retries.
 - Compare Scheme and Python examples in a standalone Qt demo with offline sample data.
 
-[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.4...HEAD
+[Unreleased]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.5...HEAD
+[0.3.5]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.4...v0.3.5
 [0.3.4]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.3...v0.3.4
 [0.3.3]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.2...v0.3.3
 [0.3.2]: https://github.com/vidjuheffex/ocotillo-shotgun/compare/v0.3.1...v0.3.2
