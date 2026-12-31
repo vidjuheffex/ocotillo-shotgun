@@ -5,6 +5,11 @@ and [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+- Require Ocotillo Scheme 0.16.8 or later. The demo also requires Reactive
+  and Reactive Qt 0.9.0 or later.
+- Fix demo startup in normal and live-reload modes by resolving examples
+  and the stylesheet relative to the demo directory.
+
 ## [0.3.4] - 2026-12-28
 
 - Keep the Scheme and Python demo interfaces responsive during ShotGrid reads

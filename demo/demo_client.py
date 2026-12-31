@@ -11,6 +11,8 @@ from shotgun_api3 import Shotgun
 
 from demo_data import SampleReads, initial_task, obsolete_task
 
+DEMO_ROOT = Path(__file__).resolve().parent
+
 
 class DemoClient:
     """Provide the SDK calls used by the examples. Writes always stay local."""
@@ -122,7 +124,7 @@ class DemoClient:
     def upload(self, kind, record_id, path):
         """Store a copy of the local file in memory for the download example."""
         attachment = 456 + len(self.files)
-        self.files[attachment] = (Path(__file__).parent / path).read_bytes()
+        self.files[attachment] = (DEMO_ROOT / path).read_bytes()
         return attachment
 
     def get_attachment_download_url(self, attachment):

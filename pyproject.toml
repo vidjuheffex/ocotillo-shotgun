@@ -5,7 +5,7 @@ description = "The ShotGrid Python API for Ocotillo Scheme, with an embedded que
 readme = "README.md"
 requires-python = ">=3.12,<3.16"
 dependencies = [
-    "ocotillo-scheme>=0.15.13",
+    "ocotillo-scheme>=0.16.8",
     "python-dotenv",
     "shotgun-api3",
 ]

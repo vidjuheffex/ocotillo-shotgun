@@ -1,6 +1,6 @@
 ;; Focused checks for native Python query arguments. The API call itself is
 ;; covered from Python with a client-shaped test double.
-(import (scheme base) (scheme write) (ocotillo python) (shotgun))
+(import (scheme base) (scheme write) (ocotillo python) (shotgun) (only operator eq))
 
 (define (third items)
   (car (cdr (cdr items))))
@@ -235,7 +235,7 @@
        (list (none? (task 'due_date "default")) (task 'active #t)
              (task 'tags "default") (none? (task "missing" None))))
 (check "Python export round trips links, dotted names and None"
-       task-data (entity->dict task))
+       #t (eq task-data (entity->dict task)))
 (define shot-reference-query
   (compile-query
    (query 'Version
@@ -259,8 +259,8 @@
   (python-list->list (car (filters-of linked-is-query))))
 (define linked-is-reference (third linked-is-condition))
 (check "direct entity reference compiles to exact native Python dict"
-       (make-dict "type" "Project" "id" 42)
-       linked-is-reference)
+       #t (eq (make-dict "type" "Project" "id" 42)
+              linked-is-reference))
 
 (define linked-in-query
   (compile-query
@@ -325,9 +325,10 @@
        (python-dict->alist paged-query
          '("page" "limit" "retired_only" "include_archived_projects")))
 (check "presets preserve order and use native parameter dictionaries"
-       (list (make-dict "preset_name" "CUT_SHOT_VERSIONS" "cut_id" 42)
-             (make-dict "preset_name" "LATEST" "latest_by" "ENTITIES_CREATED_AT"))
-       (python-list->list (dict-ref paged-query "additional_filter_presets")))
+       #t (eq (list->python-list
+                (list (make-dict "preset_name" "CUT_SHOT_VERSIONS" "cut_id" 42)
+                      (make-dict "preset_name" "LATEST" "latest_by" "ENTITIES_CREATED_AT")))
+              (dict-ref paged-query "additional_filter_presets")))
 (check "omitted read options add no compiled keys"
        '(#f #f #f #f)
        (map (lambda (key) (dict-exists? unfiltered-query key))
@@ -353,9 +354,10 @@
       (group-by 'project (group 'created_at 'month 'desc) (asc 'sg_status_list))
       (include-archived-projects #f))))
 (check "summary fields keep aliases local"
-       (list (make-dict "field" "id" "type" "count")
-             (make-dict "field" "due_date" "type" "latest"))
-       (python-list->list (dict-ref report-query "summary_fields")))
+       #t (eq (list->python-list
+                (list (make-dict "field" "id" "type" "count")
+                      (make-dict "field" "due_date" "type" "latest")))
+              (dict-ref report-query "summary_fields")))
 (check "grouping preserves nesting order, intervals and direction"
        '(("project" "exact" "asc") ("created_at" "month" "desc")
          ("sg_status_list" "exact" "asc"))

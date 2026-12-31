@@ -1,7 +1,7 @@
 ;; Offline-only query assertions and native-Qt showcase smoke driver.
 (define-library (demo-checks)
   (export example-environment check-query setup-showcase-smoke)
-  (import (scheme base) (scheme write) (ocotillo python)
+  (import (scheme base) (scheme write) (only (scheme process-context) exit) (ocotillo python)
           (prefix (shotgun) sg:) (only (shotgun-demo) sg)
           (only demo_client DemoClient) (only builtins str)
           (only (srfi 152) string-contains)

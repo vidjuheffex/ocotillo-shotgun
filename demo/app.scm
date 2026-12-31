@@ -75,7 +75,7 @@
     (.addWidget pages (example-page (string-append key "-page") title hint file)))
   (define root
     (row (properties (margins 0) (spacing 0) (objectName "shotgun-demo")
-           (windowTitle "Shotgun Demo") (styleSheet (qss "shotgun-demo.qss")))
+           (windowTitle "Shotgun Demo") (styleSheet (qss (demo-path "shotgun-demo.qss"))))
       sidebar
       pages))
   (section "READS")

@@ -9,15 +9,14 @@
           (only PySide6.QtWidgets QPlainTextEdit QWidget)
           (only (reactive qt) tabs widget properties with-painter)
           (only builtins str)
-          (only ocotillo_reactive_qt qss_directory))
+          (only demo_client DEMO_ROOT))
   (begin
     ;; Resolve files beside this library even in the live host.
-    (define demo-root (qss_directory))
     (define (demo-path name)
-      (str (.joinpath demo-root name)))
+      (str (.joinpath DEMO_ROOT name)))
 
     (define (read-example-file name)
-      (.read_text (.joinpath demo-root name) "utf-8"))
+      (.read_text (.joinpath DEMO_ROOT name) "utf-8"))
 
     ;; Each tab has its own definitions and shares the viewer's Qt libraries.
     (define (load-example name)
